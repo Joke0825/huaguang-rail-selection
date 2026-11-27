@@ -1,0 +1,38 @@
+# Fill all __PLACEHOLDERS__ only after inspecting the existing server.
+# This is a named virtual host, never default_server.
+server {
+    listen 80;
+    server_name __RAIL_DOMAIN__;
+    return 308 https://__RAIL_DOMAIN__$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name __RAIL_DOMAIN__;
+    ssl_certificate     __CERTIFICATE_FULLCHAIN_PATH__;
+    ssl_certificate_key __CERTIFICATE_PRIVATE_KEY_PATH__;
+
+    # The application accepts JSON up to 50 MiB and XLSX up to 12 MiB.
+    client_max_body_size 50m;
+
+    # This endpoint is for the desktop launcher and reveals a local path.
+    location = /api/launcher { return 404; }
+
+    location = /api/login {
+        limit_req zone=rail_login_limit burst=5 nodelay;
+        limit_req_status 429;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_pass http://127.0.0.1:__RAIL_PORT__;
+    }
+
+    location / {
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_pass http://127.0.0.1:__RAIL_PORT__;
+    }
+}

@@ -1,0 +1,52 @@
+{
+  "云阳": {
+    "city": "重庆市",
+    "district": "云阳县"
+  },
+  "奉节": {
+    "city": "重庆市",
+    "district": "奉节县"
+  },
+  "巫山": {
+    "city": "重庆市",
+    "district": "巫山县"
+  },
+  "当阳西": {
+    "city": "宜昌市",
+    "district": "当阳市",
+    "cityAliases": [
+      "当阳"
+    ]
+  },
+  "茘波": {
+    "city": "黔南布依族苗族自治州",
+    "district": "荔波县"
+  },
+  "白沟": {
+    "cityAliases": [
+      "雄安新区"
+    ],
+    "district": "雄安新区"
+  },
+  "白洋淀": {
+    "cityAliases": [
+      "雄安新区"
+    ],
+    "district": "雄安新区"
+  },
+  "雄安": {
+    "cityAliases": [
+      "雄安新区"
+    ],
+    "district": "雄安新区"
+  },
+  "滑浚": {
+    "cityAliases": [
+      "鹤壁"
+    ],
+    "district": "安阳滑县与鹤壁浚县交界"
+  },
+  "大兴机场": {
+    "district": "京冀交界"
+  }
+}

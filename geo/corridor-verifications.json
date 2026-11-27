@@ -1,0 +1,15 @@
+[
+  {
+    "routeId": "D3348",
+    "stops": ["郑州", "焦作", "晋城东", "太原南"],
+    "corridor": "郑焦城际铁路、郑太高铁",
+    "segmentNames": [["郑太客专线", "京广线"], ["郑太客专线"], ["郑太客专线"]],
+    "segmentKm": [78.16, 62.30, 297.45],
+    "sources": [
+      {"name": "国家发展改革委转载的郑太高铁焦太段开通材料", "url": "https://www.ndrc.gov.cn/xwdt/ztzl/2021ncy/gzdt/202012/t20201231_1261231.html"},
+      {"name": "铁路部门与建设方《郑州枢纽南阳寨至郑州站新建三四线方案研究》", "url": "https://guoyanwang.clcn.net.cn/DRCNet.Mirror.Documents.Web/DocSummary.aspx?DocID=6975474&leafID=3054"},
+      {"name": "央广网公开的郑焦城际铁路详细走向", "url": "https://hn.cnr.cn/hngbxwzx/20150522/t20150522_518612274.shtml"}
+    ],
+    "scope": "按源表停站顺序核验线路级走向。用铁路建设和开通材料交叉验证，检查简化轨线按地理顺序通过全部 13 个中间线路车站。"
+  }
+]

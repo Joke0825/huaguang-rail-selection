@@ -1,0 +1,9 @@
+{
+  "合肥西": {"lon": 117.227709, "lat": 31.872978, "name": "合肥西", "city": "合肥市", "province": "安徽省", "source": "https://www.wikidata.org/wiki/Q60680248", "fidelity": "mapped-station"},
+  "安庆西": {"lon": 116.8591667, "lat": 30.6747222, "name": "安庆西", "city": "安庆市", "province": "安徽省", "source": "https://www.wikidata.org/wiki/Q110307673", "fidelity": "mapped-station"},
+  "富县北": {"lon": 109.4084056, "lat": 36.0432, "name": "富县北", "city": "延安市", "province": "陕西省", "source": "https://www.wikidata.org/wiki/Q138000153", "fidelity": "mapped-station"},
+  "杭州西": {"lon": 119.981721, "lat": 30.300484, "name": "杭州西", "city": "杭州市", "province": "浙江省", "source": "https://www.wikidata.org/wiki/Q24832739", "fidelity": "mapped-station"},
+  "桂林北": {"lon": 110.301, "lat": 25.3294, "name": "桂林北", "city": "桂林市", "province": "广西壮族自治区", "source": "https://www.wikidata.org/wiki/Q11111544", "fidelity": "mapped-station"},
+  "榆社西": {"lon": 112.7888106, "lat": 37.1146878, "name": "榆社西", "city": "晋中市", "province": "山西省", "source": "https://www.wikidata.org/wiki/Q124705997", "fidelity": "mapped-station"},
+  "淄博": {"lon": 118.0503611, "lat": 36.7868611, "name": "淄博", "city": "淄博市", "province": "山东省", "source": "https://www.wikidata.org/wiki/Q11152115", "fidelity": "mapped-station"}
+}

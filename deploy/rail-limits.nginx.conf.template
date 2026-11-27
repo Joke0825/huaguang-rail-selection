@@ -1,0 +1,3 @@
+# Place inside the existing nginx http {} context, once per nginx instance.
+# Do not replace existing configuration. Confirm any conf.d include is in http {}.
+limit_req_zone $binary_remote_addr zone=rail_login_limit:10m rate=1r/s;

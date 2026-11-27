@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="华广世纪高铁与普铁媒体选线工作台。按车次检索、组合线路及查看经停城市。">
+  <title>高铁与普铁媒体选线 · 华广世纪</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img class="brand-logo" src="./assets/huaguang-logo.png" width="3202" height="896" alt="华广世纪，只为点亮品牌">
+    </div>
+    <div class="top-trail"><span>铁路媒体资源</span><span aria-hidden="true">/</span><strong>选线工作台</strong></div>
+    <button class="button header-button" id="admin-open" type="button"><span data-icon="settings"></span> 数据后台</button>
+  </header>
+
+  <main class="shell">
+    <section class="titlebar" aria-labelledby="page-title">
+      <div>
+        <p class="source-kicker"><span></span> <span id="dataset-label">高铁资源库</span></p>
+        <h1 id="page-title">高铁媒体选线</h1>
+        <div class="mode-switch" role="group" aria-label="线路类型"><button type="button" data-rail-mode="high" aria-pressed="true">高铁选线</button><button type="button" data-rail-mode="conventional" aria-pressed="false">普铁选线</button></div>
+        <p class="intro">按车次组合线路，在一张地图上核对经停站点、所属省市与运行方向。</p>
+      </div>
+      <div class="title-actions">
+        <button class="button" id="export-route-png" type="button" title="4K 透明底，仅所选线路和站名"><span data-icon="download"></span>线路 PNG</button>
+        <button class="button" id="export-png" type="button" title="4K 透明底，包含地图轮廓、线路和省市"><span data-icon="download"></span>地图 PNG</button>
+        <button class="button" id="export-svg" type="button"><span data-icon="download"></span>导出 SVG</button>
+        <button class="button button-primary" id="fullscreen" type="button"><span data-icon="expand"></span>全屏演示</button>
+      </div>
+    </section>
+
+    <div class="mobile-tabs" aria-label="工作台视图">
+      <button type="button" data-view="map" aria-pressed="true">线路地图</button>
+      <button type="button" data-view="list" aria-pressed="false">选择车次</button>
+      <button type="button" data-view="detail" aria-pressed="false">组合详情</button>
+    </div>
+
+    <section class="workspace" id="workspace" data-view="map" aria-label="铁路选线工作台">
+      <aside class="panel library" aria-labelledby="library-title">
+        <div class="library-top">
+          <div class="panel-heading">
+            <h2 id="library-title">车次资源</h2>
+            <span class="muted" id="library-count">读取中</span>
+          </div>
+          <div class="search-wrap">
+            <span data-icon="search"></span>
+            <input id="route-search" type="search" placeholder="搜索车次或站名" aria-label="搜索车次或站名" spellcheck="false" autocomplete="off">
+            <kbd aria-hidden="true">/</kbd>
+          </div>
+          <div class="library-tabs" aria-label="车次筛选">
+            <button type="button" id="tab-all" aria-pressed="true">全部车次</button>
+            <button type="button" id="tab-picked" aria-pressed="false">已选 <span id="picked-number">0</span></button>
+          </div>
+          <div class="group-filter">
+            <label for="group-filter" class="sr-only">资源组</label>
+            <select id="group-filter"><option value="">全部资源组</option></select>
+            <span id="match-count" class="muted"></span>
+          </div>
+          <div class="area-filters">
+            <label for="province-filter" class="sr-only">经停省份</label>
+            <select id="province-filter"><option value="">全部省份</option></select>
+            <label for="city-filter" class="sr-only">经停城市</label>
+            <select id="city-filter"><option value="">全部城市</option></select>
+          </div>
+        </div>
+        <div id="route-list" class="route-list" role="list" aria-label="运行车次">
+          <div class="empty-note">正在读取交路数据…</div>
+        </div>
+        <div class="panel-foot library-foot">
+          <button type="button" class="button button-text" id="example-combo">郑州枢纽组合</button>
+          <button type="button" class="button button-text" id="clear-combo">清空已选</button>
+        </div>
+      </aside>
+
+      <section class="panel map-panel" id="map-panel" aria-labelledby="map-title">
+        <div class="map-head">
+          <div>
+            <h2 id="map-title">线路地图</h2>
+            <p class="muted" id="map-subtitle">高铁站点与运行方向</p>
+          </div>
+          <div class="map-head-actions">
+            <label for="boundary-level" class="sr-only">行政区底图</label>
+            <select id="boundary-level" class="boundary-level">
+              <option value="city">市级底图</option>
+              <option value="province">省级底图</option>
+            </select>
+            <details id="region-controls" class="region-controls">
+              <summary class="button">辐射圈 <span id="region-number" class="region-number">0/7</span></summary>
+              <div class="region-menu" aria-label="辐射图层">
+                <div class="region-menu-heading"><strong>经济区域辐射</strong><button id="region-clear" class="button button-text" type="button">全部隐藏</button></div>
+                <div id="economic-region-options" class="region-options"></div>
+                <div class="custom-region-setting"><label for="radiation"><input type="checkbox" id="radiation" role="switch"> 河南核心区域</label></div>
+                <p class="muted region-note">业务展示范围，可重叠。</p>
+              </div>
+            </details>
+            <details id="city-radiation-controls" class="region-controls">
+              <summary class="button">城市辐射方向</summary>
+              <div class="region-menu city-radiation-menu">
+                <div class="region-menu-heading"><strong>城市辐射方向</strong></div>
+                <label class="radiation-field" for="radiation-center-search">方向中心城市</label><select id="radiation-center" aria-label="中心城市"><option value="">选择中心城市</option></select>
+                <label class="radiation-field" for="radiation-target-search">目标城市</label>
+                <div class="radiation-target-picker"><select id="radiation-target" aria-label="选择目标城市"><option value="">选择目标城市</option></select><button class="button" type="button" id="radiation-add">添加</button></div>
+                <p class="muted" id="radiation-target-count">0 个目标城市</p>
+                <div id="radiation-targets" class="radiation-targets"></div>
+                <label class="radiation-toggle"><input type="checkbox" id="city-radiation-visible" role="switch"> 显示方向箭头</label>
+                <label class="radiation-field" for="circle-center-search">圆圈中心城市</label><select id="circle-center" aria-label="圆圈中心城市"><option value="">选择圆圈中心城市</option></select>
+                <label class="radius-setting" for="city-radiation-radius">新辐射圈半径 <output id="city-radiation-radius-value">250 公里</output></label>
+                <input type="range" id="city-radiation-radius" min="50" max="1000" step="50" value="250" aria-label="新辐射圈半径（公里）">
+                <button class="button" type="button" id="city-radiation-add">添加中心辐射圈</button>
+                <div id="city-radiation-circles" class="radiation-circles" aria-label="已添加辐射圈"></div>
+                <p class="muted region-note">箭头为城市间辐射方向示意，不代表实际线路走向。</p>
+              </div>
+            </details>
+            <button class="button" type="button" id="exit-presentation" hidden>退出演示</button>
+          </div>
+        </div>
+        <div class="map-canvas" id="map-canvas">
+          <svg id="rail-map" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="高铁车次地图">
+            <title>高铁车次地图</title>
+            <defs><pattern id="grid" width="42" height="42" patternUnits="userSpaceOnUse"><path d="M 42 0 H 0 V 42" fill="none" stroke="#c4d8d8" stroke-opacity=".28"/></pattern></defs>
+            <rect class="map-water" width="100%" height="100%"/>
+            <rect width="100%" height="100%" fill="url(#grid)"/>
+            <g id="map-world"><g id="shape-layer"></g><g id="region-layer"></g><g id="cities-layer"></g><g id="province-labels"></g><g id="city-labels"></g><g id="region-labels"></g><g id="track-layer"></g></g>
+            <g id="arrow-layer"></g><g id="node-layer"></g><g id="motion-layer"></g>
+          </svg>
+          <div class="map-overlay top-left"><span class="direction-label"><span data-icon="compass"></span>地理视图</span><span id="map-quality" class="quality">载入地图</span></div>
+          <div class="map-overlay map-buttons" aria-label="地图视野">
+            <button type="button" id="zoom-in" aria-label="放大" title="放大"><span data-icon="plus"></span></button>
+            <button type="button" id="zoom-out" aria-label="缩小" title="缩小"><span data-icon="minus"></span></button>
+            <button type="button" id="fit-combo" aria-label="适配所选线路" title="适配所选线路"><span data-icon="target"></span></button>
+            <button type="button" id="map-reset" aria-label="全国视图" title="全国视图"><span data-icon="map"></span></button>
+          </div>
+          <div class="north" aria-label="北向"><b>N</b><svg viewBox="0 0 20 24" aria-hidden="true"><path d="m10 2 7 18-7-4-7 4z" fill="#566b6d"/><path d="M10 2v14l-7 4z" fill="#fafbf5"/></svg></div>
+          <div class="map-legend" id="map-legend" aria-label="地图图例"></div>
+          <div class="map-message" id="map-message" hidden></div>
+        </div>
+        <div class="map-footer">
+          <div class="map-transport">
+            <button type="button" class="button transport-main" id="play" aria-pressed="false"><span data-icon="play"></span><span id="play-label">播放线路</span></button>
+            <button type="button" class="button square" id="replay" aria-label="重播线路" title="重播线路"><span data-icon="rotate"></span></button>
+            <input type="range" min="0" max="100" step="0.1" value="0" id="progress" aria-label="线路演示进度">
+          </div>
+          <span class="muted map-caption" id="play-caption">轨道核验通过后可播放</span>
+        </div>
+      </section>
+
+      <aside class="panel details" aria-labelledby="details-title">
+        <div class="details-heading panel-heading">
+          <h2 id="details-title">选线组合</h2>
+          <span class="muted" id="selection-note">尚未选线</span>
+        </div>
+        <div class="metrics" id="metrics" aria-label="已选组合统计"></div>
+        <div class="combo-list" id="combo-list" role="list" aria-label="已选车次"></div>
+        <div class="detail-body" id="detail-body">
+          <div class="empty-note">选择车次以查看经停站序。</div>
+        </div>
+      </aside>
+    </section>
+    <footer class="bottom">
+      <span>华广世纪 · 铁路媒体选线</span>
+    </footer>
+  </main>
+
+  <dialog id="admin-dialog" class="admin-dialog" aria-labelledby="admin-title">
+    <div class="admin-header">
+      <div><h2 id="admin-title">高铁数据后台</h2><p class="muted" id="admin-description">维护当前类型的车次、站点、区段与核心区域。</p></div>
+      <button type="button" class="button square" id="admin-close" title="关闭" aria-label="关闭后台"><span data-icon="close"></span></button>
+    </div>
+    <div id="admin-content" class="admin-content"></div>
+  </dialog>
+
+  <dialog id="station-dialog" class="source-dialog" aria-labelledby="station-title">
+    <div class="admin-header"><h2 id="station-title">车站详情</h2><button type="button" class="button square" id="station-close" aria-label="关闭"><span data-icon="close"></span></button></div>
+    <div id="station-content" class="admin-content"></div>
+  </dialog>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

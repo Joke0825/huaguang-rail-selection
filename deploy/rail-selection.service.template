@@ -1,0 +1,26 @@
+[Unit]
+Description=Rail media selection application
+After=network.target
+
+[Service]
+Type=simple
+# Create an unprivileged service user and private state directory first.
+User=__RAIL_USER__
+Group=__RAIL_GROUP__
+WorkingDirectory=__APP_DIRECTORY__
+Environment=PYTHONUNBUFFERED=1
+# PUBLIC_ORIGIN is read from a private root-owned file.
+# Do not place credentials in this unit or on the command line.
+EnvironmentFile=__ENV_FILE__
+ExecStart=__VENV_PYTHON__ -B __APP_DIRECTORY__/server.py --port __RAIL_PORT__ --state-dir __STATE_DIRECTORY__
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=__STATE_DIRECTORY__
+
+[Install]
+WantedBy=multi-user.target
