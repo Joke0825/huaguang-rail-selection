@@ -1,6 +1,7 @@
 import { cityKey, coordinatesOf, project, provinceKey, uniqueRoutePoints } from './core.mjs';
 
 const namespace = 'http://www.w3.org/2000/svg';
+const exportAttribution = '<text x="1908" y="1065" text-anchor="end" font-family="sans-serif" font-size="14" fill="#374c42" paint-order="stroke" stroke="#fff" stroke-width="3">© OpenStreetMap contributors</text>';
 function svgElement(tag, attributes = {}, content) {
   const element = document.createElementNS(namespace, tag);
   Object.entries(attributes).forEach(([key, value]) => element.setAttribute(key, String(value)));
@@ -642,7 +643,7 @@ export function buildRouteOverlay(routes, models, stations, colorFor, textColor=
     const ty = spot?.ty ?? y-4;
     return `<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="${spot?.anchor ?? 'start'}" font-family="${overlayFont}" font-size="${size}" font-weight="${endpoint ? 680 : 570}" fill="${color}">${xml(display)}</text>`;
   }).join('');
-  return `<svg xmlns="${namespace}" width="3840" height="2160" viewBox="0 0 1920 1080">${paths}${text}</svg>`;
+  return `<svg xmlns="${namespace}" width="3840" height="2160" viewBox="0 0 1920 1080">${paths}${text}${exportAttribution}</svg>`;
 }
 
 // Accept a qualified city name to distinguish similarly named administrative areas.
@@ -815,5 +816,5 @@ export function buildMapArtwork(geo, routes, models, colorFor, radiation = {}, t
     if (!arrow) return [];
     return [`<path data-city-radiation-arrow="" d="${arrow.path}" fill="none" stroke="#245f8d" stroke-opacity=".82" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="8 5"/><polygon points="${arrow.head.map(pointString).join(' ')}" fill="#245f8d" fill-opacity=".88"/>`];
   }).join('');
-  return `<svg xmlns="${namespace}" width="3840" height="2160" viewBox="0 0 1920 1080"><g transform="${transform}">${shapes}${boundaries}${circleMarkup}${tracks}</g><g font-family="${overlayFont}">${arrows}${stations}${labels}</g></svg>`;
+  return `<svg xmlns="${namespace}" width="3840" height="2160" viewBox="0 0 1920 1080"><g transform="${transform}">${shapes}${boundaries}${circleMarkup}${tracks}</g><g font-family="${overlayFont}">${arrows}${stations}${labels}</g>${exportAttribution}</svg>`;
 }

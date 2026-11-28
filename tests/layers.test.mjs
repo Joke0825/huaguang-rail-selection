@@ -32,8 +32,9 @@ test('transparent overlay artwork contains selected lines and one label per draw
     [clipped.id,{segments:[]}],
   ]);
   const svg = buildRouteOverlay([routeA,routeB,clipped],models,source,()=>'#286e71','#374c42');
+  assert.match(svg,/© OpenStreetMap contributors/);
   assert.equal((svg.match(/<path\b/g)??[]).length,2);
-  assert.equal((svg.match(/<text\b/g)??[]).length,3);
+  assert.equal((svg.match(/<text\b/g)??[]).length,4); // Three station labels and attribution.
   assert.match(svg,/width="3840" height="2160"/);
   assert.match(svg,/郑州航空港/);
   assert.doesNotMatch(svg,/<rect\b|<circle\b|测试站|G1|G2/);
@@ -69,6 +70,7 @@ test('map PNG artwork includes geography, selected lines and optional radiation 
       {properties:{name:'太原',provinceName:'山西',labelCenter:[112.6,37.8]},geometry:null}]}};
   const models=new Map([[routeA.id,{segments:[pieceA,pieceB]}]]);
   const hidden=buildMapArtwork(geo,[routeA],models,()=>'#286e71',{center:'郑州',targets:['太原'],visible:false});
+  assert.match(hidden,/© OpenStreetMap contributors/);
   assert.match(hidden,/width="3840" height="2160"/);
   assert.match(hidden,/河南/);
   assert.match(hidden,/郑州/);

@@ -1,5 +1,8 @@
 .runtime/
 .venv/
+node_modules/
+.wrangler/
+build/
 __pycache__/
 *.py[cod]
 .DS_Store

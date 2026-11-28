@@ -124,6 +124,7 @@ h1 { font-size:clamp(29px,3vw,46px); letter-spacing:-.055em; font-weight:690; li
 .legend-swatch.region { height:10px; border:1px dashed #82976e; background:#d6e1c0; }
 .legend-swatch.station { width:8px; height:8px; border:1.5px solid #526a5b; border-radius:50%; background:#fff; }
 .map-attribution { position:absolute; bottom:4px; right:6px; color:#53665f; font-size:11px; }
+.map-attribution a { color:inherit; background:#f4f8efef; border-radius:3px; padding:1px 4px; }
 .map-attribution button { font:inherit; color:inherit; background:#f4f8efef; border:0; border-radius:3px; padding:1px 4px; }
 .map-message { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:max-content; max-width:76%; text-align:center; background:#fcfcf5f2; border:1px solid #d6e0d9; border-radius:7px; padding:10px 13px; color:#40534a; font-size:13px; pointer-events:none; }
 .map-footer { min-height:50px; padding:7px 12px; display:flex; align-items:center; justify-content:space-between; gap:8px; }

@@ -899,7 +899,7 @@ $('export-png').addEventListener('click',async () => {
 $('export-svg').addEventListener('click',() => {
   if (!state.data) return;
   const legend = [...$('map-legend').querySelectorAll('.legend-item')].map((item) => item.textContent).join(' · ');
-  const data = map.exportSVG(legend,'');
+  const data = map.exportSVG(legend,'© OpenStreetMap contributors');
   downloadImage(new Blob([data],{type:'image/svg+xml;charset=utf-8'}),`华广世纪-${state.mode === 'high' ? '高铁' : '普铁'}选线.svg`);
   notify('已导出当前地图的 SVG。');
 });
