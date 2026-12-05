@@ -2,6 +2,7 @@ import { coordinatesOf, groupRouteAreas, groupStats, matchesRouteArea, routeGeom
 import { RailMap } from './map.js';
 import { bindAdmin } from './admin.js';
 import { arrivalLabel, filterChoices, mergeGeography, restoreSelection } from './modes.mjs';
+import { buildNetworkLayers, NETWORK_CORRIDORS } from './network-layers.mjs';
 
 const $ = (id) => document.getElementById(id);
 const nfmt = new Intl.NumberFormat('zh-CN');
@@ -115,6 +116,7 @@ const state = {
   mode:'high', radiationCenter:'', radiationTargets:[], radiationVisible:false, radiationCircles:[], circleCenter:'', radiationRadius:250,
   data: null, selected: new Set(), focus: null, query:'', group:'', pickedOnly:false,
   region: false, economic:new Set(Array.isArray(previous.economic) ? previous.economic : []),
+  networkCorridors:new Set(Array.isArray(previous.networkCorridors) ? previous.networkCorridors : []), networkBureaus:Boolean(previous.networkBureaus), networkData:null,
   boundary:previous.boundary === 'province' ? 'province' : 'city', province:'', city:'',
   frame:0, progress:0, playing:false, staticMode:false, models:new Map(), areas:new Map(), allAreas:new Map(),
 };
@@ -143,7 +145,7 @@ function save() {
   if (!state.data) return;
   modeState[state.mode] = {selected:[...state.selected],focus:state.focus,center:state.radiationCenter,targets:state.radiationTargets,visible:state.radiationVisible,circles:state.radiationCircles,circleCenter:state.circleCenter,radius:state.radiationRadius};
   try {
-    localStorage.setItem(storedKey,JSON.stringify({modes:modeState,region:state.region,economic:[...state.economic],boundary:state.boundary}));
+    localStorage.setItem(storedKey,JSON.stringify({modes:modeState,region:state.region,economic:[...state.economic],boundary:state.boundary,networkCorridors:[...state.networkCorridors],networkBureaus:state.networkBureaus}));
   } catch { /* browser settings may deny local persistence */ }
 }
 
@@ -176,6 +178,7 @@ async function loadCatalog(request, mode, location) {
 let areaData;
 let loadingSerial = 0;
 let hasLoaded = false;
+let versionCheckRunning = false;
 const orderAreas = new Intl.Collator('zh-Hans-CN');
 const areaOrder = (left,right) => orderAreas.compare(left,right);
 
@@ -233,6 +236,8 @@ async function load(reload=false) {
     populateAreaFilters();
     renderRegionChoices();
     map.setGeography(data.geo);
+    state.networkData = buildNetworkLayers(area ?? {},data.geo);
+    updateNetworkLayers(false);
     populateRadiationCities();
     updateCityRadiation(false);
     map.setBoundaryLevel(state.boundary);
@@ -265,6 +270,50 @@ async function load(reload=false) {
   } finally {
     if (serial === loadingSerial) document.querySelectorAll('[data-rail-mode]').forEach((element) => { element.disabled = false; });
   }
+}
+
+function updateNetworkLayers(persist=true) {
+  const network = state.networkData;
+  if (!network) return;
+  map.setNetworkLayers({
+    corridors:network.corridors.filter((line) => state.networkCorridors.has(line.corridorId)),
+    bureaus:state.networkBureaus ? network.bureaus : [],
+  });
+  if (persist) save();
+}
+
+function renderNetworkControls() {
+  const container = $('network-corridors');
+  container.replaceChildren();
+  for (const axis of ['纵','横']) {
+    container.append(make('strong','network-axis',`八${axis}通道`));
+    for (const corridor of NETWORK_CORRIDORS.filter((item) => item.axis === axis)) {
+      const label = make('label','network-option');
+      const checkbox = make('input'); checkbox.type = 'checkbox'; checkbox.checked = state.networkCorridors.has(corridor.id);
+      checkbox.addEventListener('change',() => {
+        if (checkbox.checked) state.networkCorridors.add(corridor.id); else state.networkCorridors.delete(corridor.id);
+        updateNetworkLayers();
+      });
+      const swatch = make('span','network-swatch'); swatch.style.backgroundColor = corridor.color;
+      label.append(checkbox,swatch,make('span','',corridor.name)); container.append(label);
+    }
+  }
+  $('network-bureaus').checked = state.networkBureaus;
+}
+
+async function checkForCatalogUpdates() {
+  if (versionCheckRunning || document.hidden || state.staticMode || !state.data?.version?.id || $('admin-dialog').open) return;
+  versionCheckRunning = true;
+  const mode = state.mode, current = state.data.version.id;
+  try {
+    const version = await request(mode === 'high' ? './api/version' : './api/conventional/version');
+    if (state.mode === mode && state.data?.version?.id === current && version.id && version.id !== current && !$('admin-dialog').open) {
+      save();
+      await load(true);
+      notify('线路数据已更新。');
+    }
+  } catch { /* A temporary network failure must not disturb the current map. */ }
+  finally { versionCheckRunning = false; }
 }
 
 function populateGroups() {
@@ -329,7 +378,11 @@ function renderRadiationCircles() {
       renderRadiationCircles(); updateCityRadiation();
     });
     remove.setAttribute('aria-label',`删除 ${circle.center.replace('/',' · ')} 辐射圈`);
-    header.append(visibility,remove);
+    const color = make('input','radiation-circle-color');
+    color.type = 'color'; color.value = /^#[0-9a-f]{6}$/i.test(circle.color ?? '') ? circle.color : '#3b78a2';
+    color.setAttribute('aria-label',`${circle.center.replace('/',' · ')} 辐射圈颜色`);
+    color.addEventListener('input',() => { circle.color = color.value; updateCityRadiation(); });
+    header.append(visibility,color,remove);
     const radius = make('input'); radius.type = 'range'; radius.min = '50'; radius.max = '1000'; radius.step = '50';
     radius.value = circle.radiusKm || 250;
     radius.setAttribute('aria-label',`${circle.center.replace('/',' · ')} 辐射圈半径（公里）`);
@@ -779,7 +832,7 @@ $('city-radiation-add').addEventListener('click',() => {
   if (state.radiationCircles.some((circle) => circle.center === state.circleCenter)) {
     notify('该城市已添加辐射圈，可在列表中调整。'); return;
   }
-  state.radiationCircles.push({center:state.circleCenter,visible:true,radiusKm:state.radiationRadius});
+  state.radiationCircles.push({center:state.circleCenter,visible:true,radiusKm:state.radiationRadius,color:'#3b78a2'});
   renderRadiationCircles(); updateCityRadiation();
 });
 $('city-radiation-radius').addEventListener('input',(event) => {
@@ -792,6 +845,8 @@ $('boundary-level').addEventListener('change',(event) => {
   map.setBoundaryLevel(state.boundary);
   save();
 });
+$('network-bureaus').addEventListener('change',(event) => { state.networkBureaus = event.target.checked; updateNetworkLayers(); });
+$('network-clear').addEventListener('click',() => { state.networkCorridors.clear(); state.networkBureaus = false; renderNetworkControls(); updateNetworkLayers(); });
 $('economic-region-options').addEventListener('change',(event)=>{
   const field = event.target.closest('[data-economic-region]');
   if (!field) return;
@@ -907,4 +962,8 @@ for (const [id,label] of [['group-filter','搜索资源组'],['province-filter',
   ['city-filter','搜索经停城市'],['radiation-center','搜索方向中心城市'],['radiation-target','搜索目标城市'],['circle-center','搜索圆圈中心城市']]) {
   searchableSelect($(id),label);
 }
+renderNetworkControls();
+setInterval(checkForCatalogUpdates,5000);
+document.addEventListener('visibilitychange',checkForCatalogUpdates);
+window.addEventListener('focus',checkForCatalogUpdates);
 load();

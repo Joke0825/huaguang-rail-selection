@@ -89,6 +89,16 @@
               <option value="city">市级底图</option>
               <option value="province">省级底图</option>
             </select>
+            <details id="network-controls" class="region-controls">
+              <summary class="button">铁路参考图层</summary>
+              <div class="region-menu network-menu" aria-label="铁路参考图层">
+                <div class="region-menu-heading"><strong>八横八纵</strong><button id="network-clear" class="button button-text" type="button">全部隐藏</button></div>
+                <p class="muted region-note">国家规划通道走向示意，并非精确轨迹或运营状态。</p>
+                <div id="network-corridors" class="network-options"></div>
+                <label class="network-bureau-toggle"><input id="network-bureaus" type="checkbox"> 显示铁路局及部分线路示意</label>
+                <p class="muted region-note">铁路局显示总部及部分有资料支持的线路，不代表完整或精确管辖范围。</p>
+              </div>
+            </details>
             <details id="region-controls" class="region-controls">
               <summary class="button">辐射圈 <span id="region-number" class="region-number">0/7</span></summary>
               <div class="region-menu" aria-label="辐射图层">

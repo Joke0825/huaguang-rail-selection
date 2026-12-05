@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createRouter} from '../cloudflare/worker.mjs';
 
 const seen=[];
-const fakeStore={public:async mode=>({routes:[{id:mode}]}),admin:async mode=>({version:{id:mode}}),saveDraft:async(mode,body)=>{seen.push([mode,body]);return {revision:'next'};}};
+const fakeStore={version:async mode=>({id:mode+'-version'}),saveAndPublish:async(mode,body)=>{seen.push([mode,body]);return {version:{id:'next'}};},public:async mode=>({routes:[{id:mode}]}),admin:async mode=>({version:{id:mode}}),saveDraft:async(mode,body)=>{seen.push([mode,body]);return {revision:'next'};}};
 const router=createRouter({store:()=>fakeStore,auth:async()=>null,session:async()=>({role:'admin',sessionId:'session'}),sameOrigin:req=>{if(req.headers.get('Origin')!=='https://example.com')throw Object.assign(new Error('cross-site'),{status:403});},importer:async()=>null});
 const env={DB:{},ASSETS:{fetch:async()=>new Response('asset')}};
 test('public catalog returns the requested rail mode without exposing source files',async()=>{
@@ -20,4 +20,13 @@ test('draft writes require same origin and forward mode and body',async()=>{
   options.headers.Origin='https://example.com';
   response=await router.fetch(new Request('https://example.com/api/conventional/admin/draft',options),env);
   assert.equal(response.status,200);assert.equal(seen.at(-1)[0],'conventional');assert.deepEqual(seen.at(-1)[1],{draft:{}});
+});
+
+test('version endpoint stays small and commit is authenticated and mode-aware',async()=>{
+  const ver=await router.fetch(new Request('https://example.com/api/conventional/version'),env);
+  assert.deepEqual(await ver.json(),{id:'conventional-version'});
+  assert.equal(ver.headers.get('cache-control'),'no-store');
+  const options={method:'POST',headers:{'Content-Type':'application/json',Origin:'https://example.com'},body:JSON.stringify({baseVersion:'v1',revision:null,draft:{}})};
+  const result=await router.fetch(new Request('https://example.com/api/conventional/admin/commit',options),env);
+  assert.equal(result.status,200); assert.equal(seen.at(-1)[0],'conventional');
 });

@@ -124,6 +124,19 @@ class ServerTest(unittest.TestCase):
         self.assertEqual([x["code"] for x in current["routes"]], ["K22"])
         self.assertEqual(current["geo"]["appearance"]["routeColors"], {"K2":"#654321"})
 
+    def test_commit_publishes_immediately_and_rejects_stale_edits(self):
+        self.login()
+        before = self.call('GET', '/api/data')[1]
+        update = {**before, 'routes': [{**before['routes'][0], 'code': 'G-NEW'}]}
+        body = {'baseVersion': before['version']['id'], 'revision': None, 'draft': update}
+        status, result = self.call('POST', '/api/admin/commit', body)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.call('GET', '/api/data')[1]['routes'][0]['code'], 'G-NEW')
+        self.assertEqual(self.call('GET', '/api/version')[1], {'id': result['version']['id']})
+        self.assertEqual(self.call('POST', '/api/admin/commit', body)[0], 409)
+        self.assertEqual(self.call('POST', '/api/admin/rollback', {'baseVersion': result['version']['id'], 'revision': None, 'versionId': before['version']['id']})[0], 200)
+        self.assertEqual(self.call('GET', '/api/data')[1]['routes'][0]['code'], 'G1')
+
     def test_launcher_identifies_project_and_version(self):
         status, value = self.call("GET", "/api/launcher")
         self.assertEqual(status, 200)
@@ -214,9 +227,12 @@ class ServerTest(unittest.TestCase):
                 status, preview = self.call("POST", "/api/admin/import", payload, raw=True)
                 self.assertEqual(status, 200)
                 self.assertEqual(preview["changes"], {"added": 0, "updated": 0, "unchanged": 1, "missing": 0})
+                self.assertEqual(self.call("GET", "/api/version")[1]["id"], initial)
                 status, result = self.call("POST", "/api/admin/import/apply", {"token": preview["token"], "baseVersion": initial})
                 self.assertEqual(status, 200)
-                self.assertEqual(len(result["draft"]["routes"]), 1)
+                self.assertIsNone(result["draft"])
+                initial = result["version"]["id"]
+                self.assertEqual(len(self.call("GET", "/api/data")[1]["routes"]), 1)
         self.assertEqual(self.call("POST", "/api/admin/import", b"not an Excel file", raw=True)[0], 422)
         self.assertEqual(len(self.call("GET", "/api/data")[1]["routes"]), 1)
 

@@ -36,3 +36,21 @@ test('real local D1 serializes conflicts and round-trips split snapshots',async(
   await store.rollback('high',{baseVersion:published.version.id,revision:null,versionId:initial.version.id});
   assert.equal((await store.public('high')).summary.note,undefined);
 });
+
+test('real D1 atomically publishes concurrent edits and retains a restorable version',async(t)=>{
+  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:"export default {fetch(){return new Response('ok')}}",d1Databases:['DB']}));
+  t.after(()=>mf.dispose());
+  const db=await mf.getD1Database('DB');
+  const schema=await readFile(new URL('../cloudflare/catalog-schema.sql',import.meta.url),'utf8');
+  for(const sql of schema.replace(/^\s*--.*$/gm,'').split(';').map(x=>x.trim()).filter(Boolean)) await db.prepare(sql).run();
+  const store=createCatalogStore(db),initial=await store.seed('high',seed);
+  const a=structuredClone(initial),b=structuredClone(initial);a.routes[0].code='G2';b.routes[0].code='G3';
+  const writes=await Promise.allSettled([store.saveAndPublish('high',{baseVersion:initial.version.id,revision:null,draft:a}),store.saveAndPublish('high',{baseVersion:initial.version.id,revision:null,draft:b})]);
+  assert.equal(writes.filter(x=>x.status==='fulfilled').length,1);
+  assert.equal(writes.find(x=>x.status==='rejected').reason.status,409);
+  const current=await store.public('high'); assert.ok(['G2','G3'].includes(current.routes[0].code));
+  assert.equal((await store.version('high')).id,current.version.id);
+  const admin=await store.admin('high'); assert.equal(admin.history.length,2); assert.equal(admin.draft,null);
+  await store.rollback('high',{baseVersion:current.version.id,revision:null,versionId:initial.version.id});
+  assert.equal((await store.public('high')).routes[0].code,'G1');
+});

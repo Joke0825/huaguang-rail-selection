@@ -37,7 +37,8 @@ test('transparent overlay artwork contains selected lines and one label per draw
   assert.equal((svg.match(/<text\b/g)??[]).length,4); // Three station labels and attribution.
   assert.match(svg,/width="3840" height="2160"/);
   assert.match(svg,/郑州航空港/);
-  assert.doesNotMatch(svg,/<rect\b|<circle\b|测试站|G1|G2/);
+  assert.equal((svg.match(/data-route-station=/g)??[]).length,3);
+  assert.doesNotMatch(svg,/<rect\b|测试站|G1|G2/);
 });
 
 test('empty selections do not create a misleading PNG artwork', () => {
@@ -152,4 +153,85 @@ test('multiple independent city circles retain visibility and radius in the map 
   assert.match(svg,/>郑州<\/text>/);
   assert.match(svg,/>开封<\/text>/);
   assert.doesNotMatch(svg,/>洛阳<\/text>/);
+});
+
+
+test('city level keeps all labels visible even at national scale and without selected routes', async () => {
+  const {RailMap}=await import('../map.js');
+  const labels=Array.from({length:45},(_,index)=>({point:[100+index,120+index],name:`城市${index}`,key:`${index}`,label:{attrs:{display:'none'},style:{},setAttribute(k,v){this.attrs[k]=v},removeAttribute(k){delete this.attrs[k]}}}));
+  const layer={attrs:{},setAttribute(k,v){this.attrs[k]=v},removeAttribute(k){delete this.attrs[k]}};
+  const map={view:{scale:.5},size:{w:600,h:500},boundaryLevel:'city',cityLabels:labels,routeCities:new Set(),
+    root:{setAttribute(){}},groups:{cities:{removeAttribute(){},setAttribute(){}},labels:{children:[]},regionLabels:{children:[]},cityLabels:layer},screen:p=>p};
+  RailMap.prototype.scalePlaceLabels.call(map);
+  assert.equal(layer.attrs.display,undefined);
+  assert.equal(labels.filter(x=>x.label.attrs.display==='none').length,0);
+  map.boundaryLevel='province'; RailMap.prototype.scalePlaceLabels.call(map);
+  assert.equal(layer.attrs.display,'none');
+});
+
+test('circle color is retained for the screen and used by exported artwork',async()=>{
+  const {RailMap,buildMapArtwork}=await import('../map.js');
+  const map={paintRadiation(){}};
+  RailMap.prototype.setCityRadiationCircles.call(map,[{center:'郑州',visible:true,radiusKm:100,color:'#b70f20'}]);
+  assert.equal(map.cityRadiationCircles[0].color,'#b70f20');
+  const geo={provinces:{features:[{properties:{name:'河南'},geometry:{type:'Polygon',coordinates:[[[110,30],[118,30],[118,40],[110,30]]]}}]},cities:{features:[{properties:{name:'郑州',province:'河南',labelCenter:[113.6,34.7]},geometry:null}]}};
+  const svg=buildMapArtwork(geo,[],new Map(),()=> '#286e71',{},'#374c42',map.cityRadiationCircles);
+  assert.match(svg,/data-city-radiation-circle=""[^>]+fill="#b70f20"/i);
+  assert.match(svg,/data-city-radiation-circle=""[^>]+stroke="#b70f20"/i);
+  assert.match(buildMapArtwork(geo,[],new Map(),()=> '#286e71',{},'#374c42',[{center:'郑州',visible:true,color:'invalid'}]), /data-city-radiation-circle=""[^>]+fill="#3b78a2"/);
+});
+
+test('map artwork includes names of route stations and preserves important endpoints', async()=>{
+  const {buildMapArtwork}=await import('../map.js');
+  const geo={stations:source,provinces:{features:[{properties:{name:'河南'},geometry:{type:'Polygon',coordinates:[[[110,30],[118,30],[118,40],[110,30]]]}}]},cities:{features:[]}};
+  const svg=buildMapArtwork(geo,[routeA],new Map([[routeA.id,{segments:[pieceA,pieceB]}]]),()=> '#286e71');
+  for (const name of routeA.stops) assert.match(svg,new RegExp(`data-station-label="[^"]*"[^>]*>${name}</text>`));
+  assert.match(svg,/© OpenStreetMap contributors/);
+  assert.doesNotMatch(svg,/<rect\b/);
+});
+
+test('network reference layers stay independent, respect visibility, and appear below chosen tracks in map artwork',async()=>{
+  const {RailMap,buildMapArtwork}=await import('../map.js');
+  const map={paintNetwork(){this.painted=true}};
+  const layers={corridors:[{id:'main',name:'京广走廊',color:'#456789',coordinates:[[113.77,34.76],[112.61,37.78]],labelPoint:[113,36],visible:true}],
+    bureaus:[{id:'hide',name:'隐藏线路',color:'#ab1234',coordinates:[[113,34],[114,35]],visible:false}]};
+  RailMap.prototype.setNetworkLayers.call(map,layers);
+  assert.equal(map.painted,true);
+  assert.equal(map.networkLayers.corridors[0].name,'京广走廊');
+  const geo={stations:source,provinces:{features:[{properties:{name:'河南'},geometry:{type:'Polygon',coordinates:[[[110,30],[118,30],[118,40],[110,30]]]}}]},cities:{features:[]}};
+  const svg=buildMapArtwork(geo,[routeA],new Map([[routeA.id,{segments:[pieceA,pieceB]}]]),()=> '#286e71',{},'#374c42',[],map.networkLayers);
+  assert.match(svg,/data-network-line="main"[^>]*stroke="#456789"/);
+  assert.match(svg,/>京广走廊<\/text>/);
+  assert.doesNotMatch(svg,/隐藏线路/);
+  assert.ok(svg.indexOf('data-network-line="main"') < svg.indexOf('stroke="#286e71"'));
+});
+
+test('reference layers allow point-only bureau labels and suppress repeated branch labels',async()=>{
+  const {RailMap,buildMapArtwork}=await import('../map.js');
+  const map={paintNetwork(){}};
+  RailMap.prototype.setNetworkLayers.call(map,{corridors:[{id:'branch',name:'京广走廊',coordinates:[[113,34],[114,35]],showLabel:false,labelPoint:[113,34]}],bureaus:[{id:'headquarters',name:'郑州局',coordinates:[],labelPoint:[113.6,34.7],color:'#123456'}]});
+  assert.equal(map.networkLayers.bureaus.length,1);
+  const geo={provinces:{features:[{properties:{name:'河南'},geometry:{type:'Polygon',coordinates:[[[110,30],[118,30],[118,40],[110,30]]]}}]}};
+  const svg=buildMapArtwork(geo,[],new Map(),()=> '#286e71',{},'#374c42',[],map.networkLayers);
+  assert.match(svg,/data-network-label="headquarters"[^>]*>郑州局<\/text>/);
+  assert.doesNotMatch(svg,/data-network-label="branch"/);
+  assert.doesNotMatch(svg,/data-network-line="headquarters"/);
+});
+
+test('city and province sharing a name are distinct, except municipality labels supplied by province layer',async()=>{
+  const {showCityLabel}=await import('../map.js');
+  assert.equal(showCityLabel('吉林','吉林'),true);
+  assert.equal(showCityLabel('香港','香港'),true);
+  assert.equal(showCityLabel('澳门','澳门'),true);
+  assert.equal(showCityLabel('北京','北京'),false);
+  assert.equal(showCityLabel('上海','上海'),false);
+});
+
+test('shared interchange stations receive prominent labels on map export',async()=>{
+  const {buildMapArtwork}=await import('../map.js');
+  const common={...routeB,stops:['太原南','郑州航空港','郑州东']};
+  const geo={stations:source,provinces:{features:[{properties:{name:'河南'},geometry:{type:'Polygon',coordinates:[[[110,30],[118,30],[118,40],[110,30]]]}}]}};
+  const svg=buildMapArtwork(geo,[routeA,common],new Map([[routeA.id,{segments:[pieceA,pieceB]}],[common.id,{segments:[]}]]),()=> '#286e71');
+  assert.match(svg,/data-station-label="郑州航空港"[^>]*font-size="13"[^>]*font-weight="700"/);
+  assert.equal((svg.match(/data-station-label="郑州航空港"/g)??[]).length,1);
 });

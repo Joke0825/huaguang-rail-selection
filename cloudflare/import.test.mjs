@@ -35,10 +35,10 @@ function mock() {
   const store={
     async admin() {return {version:{id:version},revision,draft}},
     async public() {return {...snapshot,version:{id:version}}},
-    async saveDraft(mode,body) {
+    async saveAndPublish(mode,body) {
       if(body.baseVersion!==version || body.revision!==revision) throw Object.assign(new Error('草稿已改变'),{status:409});
-      draft={...body.draft,version:{id:version}}; revision='new-revision';
-      return {version:{id:version},revision,draft,history:[]};
+      draft={...body.draft,version:{id:version}}; revision=null; version='v2';
+      return {version:{id:version},revision,draft:null,history:[]};
     },
     changeRevision() {revision='changed'}, getDraft(){return draft},
   };
@@ -89,7 +89,7 @@ test('two concurrent applications consume only one preview',async()=>{
   assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);db.close();
 });
 
-test('import publishes no data until real D1 catalog draft is published',async()=>{
+test('applying an import publishes atomically and preserves history',async()=>{
   const {db,d1}=mock(),env={DB:d1};
   const store=createCatalogStore(d1), seed={...structuredClone(expected),geo:{stations:{},regions:[]}};
   seed.routes[0].code='G-BEFORE';
@@ -99,10 +99,9 @@ test('import publishes no data until real D1 catalog draft is published',async()
   const preview=await previewResponse.json();
   const applied=await handleImport(apply(preview),env,session,store);
   assert.equal(applied.status,200);
-  assert.equal((await store.public('high')).routes[0].code,'G-BEFORE');
-  const draft=await store.admin('high');
-  assert.equal(draft.draft.routes[0].code,expected.routes[0].code);
-  await store.publish('high',{baseVersion:draft.version.id,revision:draft.revision});
   assert.equal((await store.public('high')).routes[0].code,expected.routes[0].code);
+  const admin=await store.admin('high');
+  assert.equal(admin.draft,null);
+  assert.equal(admin.history.length,2);
   db.close();
 });

@@ -5,7 +5,7 @@ import {handleImport} from './import.mjs';
 const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY'};
 const json=(status,body)=>new Response(JSON.stringify(body),{status,headers});
 const error=(status,message)=>Object.assign(new Error(message),{status});
-const publicFiles=new Set(['/','/index.html','/styles.css','/app.js','/admin.js','/map.js','/core.mjs','/modes.mjs','/data/administrative.json']);
+const publicFiles=new Set(['/','/index.html','/styles.css','/app.js','/admin.js','/map.js','/core.mjs','/modes.mjs','/network-layers.mjs','/data/administrative.json']);
 async function readJson(request) {
   if (!/^application\/json(?:\s*;|\s*$)/i.test(request.headers.get('Content-Type')||'')) throw error(415,'请求须使用 JSON。');
   const reader=request.body?.getReader(); if(!reader) throw error(400,'请求数据为空。');
@@ -28,15 +28,16 @@ export function createRouter(deps={}) {
       if(method==='POST') sameOrigin(request,env);
       const authResponse=await auth(request,env);if(authResponse)return authResponse;
       const store=storeFactory(env.DB);
+      if(method==='GET' && (path==='/api/version'||path==='/api/conventional/version')) return json(200,await store.version(path.includes('/conventional/')?'conventional':'high'));
       if(method==='GET' && (path==='/api/data'||path==='/api/conventional/data')) return json(200,await store.public(path.includes('/conventional/')?'conventional':'high'));
       if(method==='GET' && (path==='/api/admin'||path==='/api/conventional/admin')) {
         const s=await session(request,env);return json(200,{...await store.admin(path.includes('/conventional/')?'conventional':'high'),role:s.role});
       }
       if(method==='POST' && ['/api/admin/import','/api/admin/import/apply'].includes(path)) return await importer(request,env,await session(request,env),store);
-      const match=path.match(/^\/api\/(conventional\/)?admin\/(draft|publish|rollback)$/);
+      const match=path.match(/^\/api\/(conventional\/)?admin\/(draft|commit|publish|rollback)$/);
       if(method==='POST'&&match) {
         const s=await session(request,env),mode=match[1]?'conventional':'high',body=await readJson(request);
-        const action={draft:'saveDraft',publish:'publish',rollback:'rollback'}[match[2]];
+        const action={draft:'saveDraft',commit:'saveAndPublish',publish:'publish',rollback:'rollback'}[match[2]];
         return json(200,{...await store[action](mode,body),role:s.role});
       }
       return json(404,{error:'请求路径不存在。'});

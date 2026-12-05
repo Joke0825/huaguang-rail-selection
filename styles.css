@@ -326,6 +326,13 @@ dialog::backdrop { background:#20342d78; }
 .radiation-circles { display:grid; gap:6px; max-height:160px; overflow-y:auto; margin-top:8px; }
 .radiation-circle-item { padding:6px; border:1px solid #e0e8e0; border-radius:6px; font-size:12px; }
 .radiation-circle-header { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+.radiation-circle-color { width:30px; height:26px; padding:1px; margin-left:auto; border:1px solid #d6e2da; border-radius:4px; background:white; cursor:pointer; }
+.network-menu { width:290px; max-width:min(290px,90vw); }
+.network-options { display:grid; grid-template-columns:1fr 1fr; gap:4px 8px; max-height:240px; overflow-y:auto; }
+.network-axis { grid-column:1 / -1; margin-top:6px; font-size:12px; }
+.network-option, .network-bureau-toggle { display:flex; align-items:center; gap:5px; font-size:12px; cursor:pointer; }
+.network-bureau-toggle { margin-top:10px; font-weight:600; }
+.network-swatch { width:12px; height:4px; border-radius:2px; flex:none; }
 .radiation-circle-label { display:flex; align-items:center; gap:4px; }
 .radiation-circle-remove { border:0; background:transparent; color:#92523c; font-size:12px; }
 .radiation-circle-item input[type="range"] { width:70%; accent-color:#567063; vertical-align:middle; }

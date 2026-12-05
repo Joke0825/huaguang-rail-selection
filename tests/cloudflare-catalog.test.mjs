@@ -115,3 +115,23 @@ test('production seed datasets validate and remain isolated',async()=>{
   assert.equal((await store.seed('high',{bad:'ignored'})).version.id,first.version.id);
   assert.equal((await store.public('conventional')).geo.corridors.features.length,0);
 });
+
+test('saving atomically publishes, rejects concurrent edits, and retains rollback history',async()=>{
+  const {store}=await setup();
+  const before=await store.public('high');
+  const a=structuredClone(before),b=structuredClone(before);a.routes[0].code='G2';b.routes[0].code='G3';
+  const outcomes=await Promise.allSettled([
+    store.saveAndPublish('high',{baseVersion:before.version.id,revision:null,draft:a}),
+    store.saveAndPublish('high',{baseVersion:before.version.id,revision:null,draft:b}),
+  ]);
+  assert.equal(outcomes.filter(x=>x.status==='fulfilled').length,1);
+  assert.equal(outcomes.find(x=>x.status==='rejected').reason.status,409);
+  const current=await store.public('high'),admin=await store.admin('high');
+  assert.ok(['G2','G3'].includes(current.routes[0].code));
+  assert.equal(admin.version.id,current.version.id);
+  assert.equal(admin.draft,null);
+  assert.equal(admin.history.length,2);
+  assert.equal((await store.version('high')).id,current.version.id);
+  await store.rollback('high',{baseVersion:current.version.id,revision:null,versionId:before.version.id});
+  assert.equal((await store.public('high')).routes[0].code,'G1');
+});

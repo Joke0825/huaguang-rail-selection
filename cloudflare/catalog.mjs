@@ -139,6 +139,9 @@ export function createCatalogStore(db) {
     async public(mode) {
       mode=modeKey(mode); return presentPublic(results(await publicStatement(mode).all()));
     },
+    async version(mode) {
+      mode=modeKey(mode); const row=await active(mode); return {id:row.current_id};
+    },
     async admin(mode) {
       mode=modeKey(mode); const out=await db.batch(adminStatements(mode));
       return presentAdmin(results(out[0]),results(out[1]));
@@ -163,6 +166,20 @@ export function createCatalogStore(db) {
         stmt('DELETE FROM catalog_parts WHERE snapshot_id=(SELECT draft_snapshot_id FROM catalog_active WHERE mode=? AND current_id=? AND draft_revision IS ?)',mode,row.current_id,row.draft_revision),
         ...insertParts(snapshotId,snapshot),
         stmt('UPDATE catalog_active SET draft_snapshot_id=?,draft_revision=? WHERE mode=? AND current_id=? AND draft_revision IS ?',snapshotId,revision,mode,row.current_id,row.draft_revision),
+        ...guard(), ...adminStatements(mode),
+      ]);
+      return adminResult(out);
+    },
+    async saveAndPublish(mode,body) {
+      mode=modeKey(mode); const row=await active(mode); checkContext(body,row);
+      const snapshot=prepareSnapshot(body.draft),snapshotId=id(),versionId=id();
+      const label=body.label || '更新线路数据';
+      requireValue(typeof label === 'string' && [...label].length<=120,'版本说明限 120 字。');
+      const out=await checkedBatch([
+        stmt('DELETE FROM catalog_parts WHERE snapshot_id=(SELECT draft_snapshot_id FROM catalog_active WHERE mode=? AND current_id=? AND draft_revision IS ?)',mode,row.current_id,row.draft_revision),
+        ...insertParts(snapshotId,snapshot),
+        stmt('INSERT INTO catalog_versions(id,mode,created_at,label,snapshot_id) VALUES (?,?,?,?,?)',versionId,mode,timestamp(),label.trim() || '更新线路数据',snapshotId),
+        stmt('UPDATE catalog_active SET current_id=?,draft_snapshot_id=NULL,draft_revision=NULL WHERE mode=? AND current_id=? AND draft_revision IS ?',versionId,mode,row.current_id,row.draft_revision),
         ...guard(), ...adminStatements(mode),
       ]);
       return adminResult(out);

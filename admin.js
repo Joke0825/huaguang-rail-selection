@@ -1,4 +1,4 @@
-import { normalizeQuery, searchRoutes } from './core.mjs';
+import { cityKey, normalizeQuery, provinceKey, searchRoutes } from './core.mjs';
 
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const TABS = [
@@ -201,6 +201,35 @@ async function api(path, { json, file } = {}) {
   return data;
 }
 
+// A station can select a city's boundary only when its administrative match is unique.
+export function buildRegionCityChoices(features, stations, routes=[]) {
+  const choices=(features ?? []).flatMap((feature) => {
+    const props=feature.properties ?? {}, geometry=feature.geometry;
+    if (!['Polygon','MultiPolygon'].includes(geometry?.type) || !props.code || !props.name) return [];
+    const province=provinceKey(props.provinceName ?? props.province);
+    return [{id:String(props.code),label:`${province} · ${props.fullname || props.name}`,province,
+      name:props.name,fullname:props.fullname || props.name,geometry,center:props.labelCenter,stations:[]}];
+  });
+  const missing=[];
+  const stationNames=new Set([...Object.keys(stations ?? {}),...routes.flatMap((route)=>route.stops ?? [])]);
+  for (const name of stationNames) {
+    const station=stations?.[name] ?? {};
+    const province=provinceKey(station.province), city=cityKey(station.city);
+    const candidates=choices.filter((choice)=>choice.province===province && [choice.name,choice.fullname].some((value)=>cityKey(value)===city));
+    const exact=candidates.filter((choice)=>choice.fullname===station.city);
+    const matches=exact.length ? exact : candidates;
+    if (province && city && matches.length===1) matches[0].stations.push(name);
+    else missing.push({id:`missing:${name}`,label:`${name}站 · 所属城市或边界待核`,stations:[name],missing:true});
+  }
+  return [...choices,...missing];
+}
+
+export function searchRegionCities(choices,query) {
+  const key=normalizeQuery(query);
+  return choices.filter((choice)=> (key || !choice.missing) &&
+    (!key || normalizeQuery([choice.label,...choice.stations].join(' ')).includes(key)));
+}
+
 function showPicker({ parent, label, items, selection, onChange, onAdd, search }) {
   const controls = element('div', { class: 'admin-form' });
   const select = element('select', { 'aria-label': label });
@@ -259,6 +288,7 @@ export function bindAdmin({ onPublish = () => {}, notify = () => {}, defaultRout
   let snapshot = null;
   let activeTab = 'routes';
   let importPreview = null;
+  let administrativeData;
   let statusLine = null;
   let busy = false;
   const selections = Object.fromEntries(TABS.map(([key]) => [key, { value: null }]));
@@ -333,11 +363,15 @@ export function bindAdmin({ onPublish = () => {}, notify = () => {}, defaultRout
     return run(async () => {
       const draft = structuredClone(Object.fromEntries(SNAPSHOT_FIELDS.map((field) => [field, snapshot[field]])));
       const chosen = update(draft);
-      const next = await api(endpoint('/api/admin/draft'), { json: { ...requestContext(), draft } });
+      const next = await api(endpoint('/api/admin/commit'), { json: { ...requestContext(), draft } });
       if (selection) selection.value = chosen;
       importPreview = null;
       await load(next, success);
-    }, '正在保存草稿…');
+      try {
+        if (await onPublish() === null) throw new Error('refresh');
+        notify('修改已保存并同步。');
+      } catch { message('修改已保存，请刷新页面重新读取前台数据。',true); }
+    }, '正在保存并同步…');
   }
 
   function render(initial = '') {
@@ -371,7 +405,7 @@ export function bindAdmin({ onPublish = () => {}, notify = () => {}, defaultRout
     );
     const detail = element('div');
     root.replaceChildren(header, tabs, element('p', { class: 'admin-notice' },
-      admin.draft ? '已有保存的草稿。发布后，前台会读取本次修改。' : '正在查看已发布版本。保存任一编辑后会生成草稿。'),
+      admin.draft ? '当前存在旧草稿；保存修改后将立即同步，原发布版本可在版本记录中恢复。' : '保存修改后立即同步，历史版本可随时恢复。'),
     detail, statusLine);
     ({ routes: renderRoutes, stations: renderStations, corridors: renderCorridors,
       regions: renderRegions, appearance: renderAppearance, import: renderImport,
@@ -413,7 +447,7 @@ export function bindAdmin({ onPublish = () => {}, notify = () => {}, defaultRout
             message('至少需要保留一条车次。', true);
             return;
           }
-          if (!window.confirm(`从草稿移除 ${route.code}？发布后前台才会更新。`)) return;
+          if (!window.confirm(`移除 ${route.code} 并同步到前台？`)) return;
           save((draft) => {
             draft.routes = draft.routes.filter((entry) => entry.id !== route.id);
             if (draft.geo.appearance?.routeColors) delete draft.geo.appearance.routeColors[route.id];
@@ -427,9 +461,9 @@ export function bindAdmin({ onPublish = () => {}, notify = () => {}, defaultRout
             reconcileRoutes(draft);
             updateGeoSummary(draft);
             return null;
-          }, '车次已从草稿移除。', selection);
+          }, '车次已移除。', selection);
         }) : null;
-        const saveForm = formControls(fields, '保存车次草稿', (form) => save((draft) => {
+        const saveForm = formControls(fields, '保存车次', (form) => save((draft) => {
           const code = get(form, 'code');
           const routeId = route.id || newId(normalizeQuery(code).replaceAll('/', '-'), draft.routes);
           const updated = {
@@ -449,7 +483,7 @@ export function bindAdmin({ onPublish = () => {}, notify = () => {}, defaultRout
           reconcileRoutes(draft);
           updateGeoSummary(draft);
           return updated.id;
-        }, '车次草稿已保存。', selection), remove);
+        }, '车次已保存。', selection), remove);
         const note = route.issues?.length ? element('p', { class: 'admin-notice' }, route.issues.join(' ')) : null;
         editor.replaceChildren(...[note, saveForm].filter(Boolean));
       },
@@ -484,7 +518,7 @@ export function bindAdmin({ onPublish = () => {}, notify = () => {}, defaultRout
           control('city', '所属城市', station.city),
           control('province', '省级行政区', station.province),
           control('source', '定位来源', station.source, { wide: true }),
-        ], '保存站点草稿', (fields) => save((draft) => {
+        ], '保存站点', (fields) => save((draft) => {
           const key = get(fields, 'key');
           if (!key || (key !== id && Object.hasOwn(draft.geo.stations, key))) throw new Error('站点键为空或已存在。');
           const updated = {
@@ -532,7 +566,7 @@ export function bindAdmin({ onPublish = () => {}, notify = () => {}, defaultRout
           draft.geo.stations = { ...draft.geo.stations, [key]: updated };
           updateGeoSummary(draft);
           return key;
-        }, '站点草稿已保存。', selection));
+        }, '站点已保存。', selection));
         editor.replaceChildren(...[notice, edit].filter(Boolean));
       },
     });
@@ -555,12 +589,12 @@ export function bindAdmin({ onPublish = () => {}, notify = () => {}, defaultRout
         const feature = corridors.find((entry) => entry.id === id) ?? {};
         const properties = feature.properties ?? {};
         const remove = id ? button('移除区段', () => {
-          if (!window.confirm('从草稿移除此铁路区段？')) return;
+          if (!window.confirm('移除此铁路区段并同步到前台？')) return;
           save((draft) => {
             draft.geo.corridors.features = draft.geo.corridors.features.filter((entry) => entry.id !== id);
             updateGeoSummary(draft);
             return null;
-          }, '区段已从草稿移除。', selection);
+          }, '区段已移除。', selection);
         }) : null;
         editor.replaceChildren(formControls([
           control('name', '区段名称', properties.name || properties.names?.join('、'), { attrs: { required: true } }),
@@ -572,7 +606,7 @@ export function bindAdmin({ onPublish = () => {}, notify = () => {}, defaultRout
             rows: 5, wide: true, attrs: { required: true },
           }),
           control('verified', '已核对资料来源和轨道走向', properties.verified, { type: 'checkbox', wide: true }),
-        ], '保存区段草稿', (fields) => save((draft) => {
+        ], '保存区段', (fields) => save((draft) => {
           const geometry = parseGeometry(get(fields, 'geometry'), ['LineString']);
           if (geometry.coordinates.length < 2 || !geometry.coordinates.every(pointIsValid)) {
             throw new Error('LineString 须包含至少两个有效的经纬度坐标。');
@@ -605,7 +639,7 @@ export function bindAdmin({ onPublish = () => {}, notify = () => {}, defaultRout
           else collection.features.push(updated);
           updateGeoSummary(draft);
           return updated.id;
-        }, '铁路区段草稿已保存。', selection), remove));
+        }, '铁路区段已保存。', selection), remove));
       },
     });
   }
@@ -613,39 +647,62 @@ export function bindAdmin({ onPublish = () => {}, notify = () => {}, defaultRout
   function renderRegions(parent) {
     const regions = snapshot.geo.regions;
     const selection = selections.regions;
-    parent.append(element('p', { class: 'admin-notice' }, '核心区域作为业务范围叠加在地图上，可在前台单独显示或隐藏。'));
+    parent.append(element('p', { class: 'admin-notice' }, '搜索城市或站点，选择城市后自动使用行政边界；保存后立即同步。'));
     showPicker({
       parent, label: '业务核心区域', items: regions.map(({ id, name }) => ({ id, label: name })), selection, onAdd: true,
       onChange(editor, id) {
         const region = regions.find((entry) => entry.id === id) ?? {};
+        let selectedCenter=region.labelCenter;
         const remove = id ? button('移除区域', () => {
-          if (!window.confirm(`从草稿移除「${region.name}」？`)) return;
+          if (!window.confirm(`移除「${region.name}」并同步到前台？`)) return;
           save((draft) => {
             draft.geo.regions = draft.geo.regions.filter((entry) => entry.id !== id);
             return null;
-          }, '区域已从草稿移除。', selection);
+          }, '区域已移除。', selection);
         }) : null;
-        editor.replaceChildren(formControls([
-          control('name', '区域名称', region.name, { attrs: { required: true } }),
-          control('color', '区域颜色', /^#[0-9a-f]{6}$/i.test(region.color) ? region.color : DEFAULT_COLOR, { type: 'color' }),
-          control('opacity', '填充透明度（0–1）', region.opacity ?? .2, {
-            type: 'number', attrs: { min: 0, max: 1, step: .01, required: true },
-          }),
-          control('purpose', '区域定义与口径', region.purpose),
-          control('geometry', 'Polygon 或 MultiPolygon GeoJSON（坐标环闭合）',
-            region.geometry ? JSON.stringify(region.geometry) : '', { rows: 6, wide: true, attrs: { required: true } }),
-        ], '保存核心区域草稿', (fields) => save((draft) => {
-          const geometry = parseGeometry(get(fields, 'geometry'), ['Polygon', 'MultiPolygon']);
-          const changed = {
-            ...region,
-            id: id || newId('region', draft.geo.regions),
-            name: get(fields, 'name'), purpose: get(fields, 'purpose'), color: get(fields, 'color'),
-            opacity: Number(get(fields, 'opacity')), geometry,
-          };
-          if (id) draft.geo.regions = draft.geo.regions.map((entry) => entry.id === id ? changed : entry);
+        const geometry=control('geometry','Polygon 或 MultiPolygon GeoJSON（高级编辑）',
+          region.geometry ? JSON.stringify(region.geometry) : '', {rows:6,wide:true});
+        const advanced=element('details',{class:'wide'},element('summary',{},'高级：编辑已有边界'),geometry);
+        const form=formControls([
+          control('name','区域名称',region.name,{attrs:{required:true}}),
+          control('color','区域颜色',/^#[0-9a-f]{6}$/i.test(region.color) ? region.color : DEFAULT_COLOR,{type:'color'}),
+          control('opacity','填充透明度（0–1）',region.opacity ?? .2,{type:'number',attrs:{min:0,max:1,step:.01,required:true}}),
+          control('purpose','区域定义与口径',region.purpose),advanced,
+        ],'保存核心区域',(fields)=>save((draft)=>{
+          const changed={...region,id:id || newId('region',draft.geo.regions),name:get(fields,'name'),purpose:get(fields,'purpose'),
+            color:get(fields,'color'),opacity:Number(get(fields,'opacity')),geometry:parseGeometry(get(fields,'geometry'),['Polygon','MultiPolygon']),
+            ...(selectedCenter ? {labelCenter:selectedCenter} : {})};
+          if (id) draft.geo.regions=draft.geo.regions.map((entry)=>entry.id===id ? changed : entry);
           else draft.geo.regions.push(changed);
           return changed.id;
-        }, '核心区域草稿已保存。', selection), remove));
+        },'核心区域已保存。',selection),remove);
+        const search=element('input',{type:'search',placeholder:'输入城市名或车站名', 'aria-label':'搜索城市或站点'});
+        const list=element('select',{'aria-label':'选择城市行政区域',size:'6'});
+        const hint=element('p',{class:'admin-notice'},'正在加载城市边界…');
+        const picker=element('div',{class:'wide'},element('label',{},'搜索城市或站点',search),list,hint);
+        editor.replaceChildren(picker,form);
+        administrativeData ??= api('./data/administrative.json');
+        administrativeData.then((data)=>{
+          if (!editor.isConnected || !editor.contains(picker)) return;
+          const choices=buildRegionCityChoices(data.cities?.features,snapshot.geo.stations,snapshot.routes);
+          const refresh=()=>{
+            const matches=searchRegionCities(choices,search.value);
+            list.replaceChildren(...matches.map((choice)=>element('option',{value:choice.id,disabled:choice.missing},choice.label)));
+            if (!matches.length) list.append(element('option',{value:'',disabled:true},'没有匹配的城市或站点'));
+            list.selectedIndex=-1;
+            hint.textContent=matches.some((choice)=>choice.missing) ? '部分站点所属城市或边界未核实，暂不可选择。' : '选择城市即可填入边界；可输入站点名查找所属城市。';
+          };
+          search.addEventListener('input',refresh);
+          list.addEventListener('change',()=>{
+            const choice=choices.find((item)=>item.id===list.value && !item.missing);
+            if (!choice) return;
+            geometry.querySelector('textarea').value=JSON.stringify(choice.geometry);
+            if (!form.elements.name.value.trim() || !id) form.elements.name.value=choice.fullname;
+            selectedCenter=choice.center;
+            hint.textContent=`已选择 ${choice.label}；点击保存后同步。`;
+          });
+          refresh();
+        }).catch(()=>{administrativeData=null;if(editor.isConnected && editor.contains(picker)) hint.textContent='城市边界加载失败，请重试；已有自定义边界仍可编辑。';});
       },
     });
   }
@@ -660,9 +717,9 @@ export function bindAdmin({ onPublish = () => {}, notify = () => {}, defaultRout
     const mapForm = formControls(edits, '保存底图颜色', (fields) => save((draft) => {
       const style = draft.geo.appearance ??= {};
       for (const [key] of MAP_COLORS) style[key] = get(fields, key);
-    }, '底图颜色草稿已保存。'), resetMap);
+    }, '底图颜色已保存。'), resetMap);
     const routePanel = element('div');
-    parent.append(element('p', { class: 'admin-notice' }, '分别调整底图和车次配色。保存草稿后，在版本记录中发布。'),
+    parent.append(element('p', { class: 'admin-notice' }, '分别调整底图和车次配色，保存后立即同步。'),
       mapForm, routePanel);
 
     const routes = snapshot.routes;
@@ -691,7 +748,7 @@ export function bindAdmin({ onPublish = () => {}, notify = () => {}, defaultRout
           const style = draft.geo.appearance ??= {};
           style.routeColors = { ...style.routeColors, [id]: get(fields, 'routeColor') };
           return id;
-        }, '车次颜色草稿已保存。', selection), resetRoute));
+        }, '车次颜色已保存。', selection), resetRoute));
       },
     });
   }
@@ -756,7 +813,7 @@ export function bindAdmin({ onPublish = () => {}, notify = () => {}, defaultRout
 
   function renderImport(parent) {
     if (mode === 'conventional') {
-      parent.append(element('p', { class: 'admin-notice' }, '普铁表格格式与高铁不同，在线 Excel 导入暂不可用。请在车次、站点和铁路区段中手动维护，保存草稿后发布。'));
+      parent.append(element('p', { class: 'admin-notice' }, '普铁表格格式与高铁不同，在线 Excel 导入暂不可用。请在车次、站点和铁路区段中手动维护，保存后立即同步。'));
       return;
     }
     const previewDetails = element('div');
@@ -771,7 +828,7 @@ export function bindAdmin({ onPublish = () => {}, notify = () => {}, defaultRout
       previewDetails.replaceChildren();
       importPreview = await api('/api/admin/import', { file });
       fillPreview();
-      message('已完成预览，请检查后应用到草稿。');
+      message('已完成预览，请检查后应用。');
     }, '正在核对工作簿…'));
 
     function fillPreview() {
@@ -781,13 +838,17 @@ export function bindAdmin({ onPublish = () => {}, notify = () => {}, defaultRout
         `读取 ${summary.routeCount} 条车次，${summary.groupCount} 个资源组。新增 ${changes.added}，更新 ${changes.updated}，未变 ${changes.unchanged}，新表未包含 ${changes.missing}。`);
       const report = element('ul', { class: 'source-items' }, ...issues.slice(0, 40).map((entry) =>
         element('li', {}, `第 ${entry.row} 行 · ${entry.code} · ${entry.messages.join(' ')}`)));
-      const apply = button('应用到车次草稿', () => {
-        if (!window.confirm('应用后会用本工作簿替换车次目录草稿。发布后前台才会更新，继续应用？')) return;
+      const apply = button('应用并同步车次', () => {
+        if (!window.confirm('应用后会用本工作簿替换车次目录并立即同步，继续应用？')) return;
         run(async () => {
           const next = await api('/api/admin/import/apply', { json: { token, baseVersion } });
           importPreview = null;
-          await load(next, '已应用导入草稿，请核对后发布。');
-        }, '正在应用导入草稿…');
+          await load(next, '已应用导入并同步，请核对车次。');
+          try {
+            if (await onPublish() === null) throw new Error('refresh');
+            notify('导入已同步。');
+          } catch { message('导入已保存，请刷新页面重新读取前台数据。',true); }
+        }, '正在应用并同步…');
       }, { primary: true });
       previewDetails.replaceChildren(count, report,
         ...(issues.length > 40 ? [element('p', { class: 'muted' }, `另有 ${issues.length - 40} 条核对提示。`)] : []),
@@ -795,7 +856,7 @@ export function bindAdmin({ onPublish = () => {}, notify = () => {}, defaultRout
     }
 
     parent.append(element('p', { class: 'admin-notice' },
-      '预览会对比新增、更新和缺失车次。应用只替换车次草稿，已保存的地理资料继续沿用。'),
+      '预览会对比新增、更新和缺失车次。应用后立即同步车次，已保存的地理资料继续沿用。'),
     form, previewDetails);
     fillPreview();
   }

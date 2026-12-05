@@ -26,7 +26,7 @@ from rail_auth import CredentialError, CredentialStore
 
 
 ROOT = Path(__file__).resolve().parent
-STATIC = {"index.html", "styles.css", "app.js", "admin.js", "map.js", "core.mjs", "modes.mjs", "favicon.svg"}
+STATIC = {"index.html", "styles.css", "app.js", "admin.js", "map.js", "core.mjs", "modes.mjs", "network-layers.mjs", "favicon.svg"}
 STATIC_ASSET_TYPES = {".svg", ".png", ".jpg", ".jpeg", ".webp", ".woff", ".woff2", ".ttf", ".css", ".js", ".mjs"}
 SEED_FIELDS = ("routes", "groups", "summary", "issues", "geo")
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -228,6 +228,11 @@ class Store:
         version = connection.execute("SELECT * FROM versions WHERE id = ?", (active["current_id"],)).fetchone()
         return active, version
 
+    def version(self):
+        with self.transaction() as connection:
+            active, _ = self.rows(connection)
+            return {"id": active["current_id"]}
+
     def public(self):
         with self.transaction() as connection:
             _, version = self.rows(connection)
@@ -253,12 +258,19 @@ class Store:
         with self.transaction(write=True) as connection:
             active, version = self.rows(connection)
             require(body.get("baseVersion") == version["id"], "发布版本已改变，请刷新管理界面后重试。", 409)
-            if "revision" in body or imported is not None:
+            if action == "commit" or "revision" in body or imported is not None:
                 expected = body.get("revision") if imported is None else revision
                 require(expected == active["draft_revision"], "草稿已改变，请重新加载或重新预览。", 409)
 
-            if action == "draft" or imported is not None:
+            if action == "commit" or imported is not None:
+                require("revision" in body or imported is not None, "草稿已改变，请重新加载或重新预览。", 409)
                 snapshot = prepare_snapshot(imported if imported is not None else body.get("draft"))
+                label = body.get("label") or ("导入车次数据" if imported is not None else "更新线路数据")
+                require(isinstance(label, str) and len(label) <= 120, "版本说明限 120 字。")
+                identifier = self.insert_version(connection, snapshot, label.strip() or "更新线路数据")
+                connection.execute("UPDATE active SET current_id = ?, draft = NULL, draft_revision = NULL WHERE singleton = 1", (identifier,))
+            elif action == "draft":
+                snapshot = prepare_snapshot(body.get("draft"))
                 connection.execute("UPDATE active SET draft = ?, draft_revision = ? WHERE singleton = 1",
                                    (encode(snapshot), secrets.token_hex(12)))
             elif action == "publish":
@@ -420,6 +432,9 @@ class RailHandler(BaseHTTPRequestHandler):
             elif route == "/api/launcher":
                 require(not self.server.public_origin, "未找到页面。", 404)
                 self.respond(200, {"service": "rail-selection-v2", "project": str(self.server.root)}, head=method == "HEAD")
+            elif route in {"/api/version", "/api/conventional/version"}:
+                store = self.server.conventional_store if route.startswith("/api/conventional/") else self.server.store
+                self.respond(200, store.version(), head=method == "HEAD")
             elif route in {"/api/data", "/api/conventional/data"}:
                 store = self.server.conventional_store if route.startswith("/api/conventional/") else self.server.store
                 self.respond(200, store.public(), head=method == "HEAD")
@@ -478,8 +493,8 @@ class RailHandler(BaseHTTPRequestHandler):
             with self.server.lock:
                 self.server.sessions.pop(token, None)
             self.respond(200, {"ok": True}, cookie="rail_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict" + ("; Secure" if self.server.public_origin else ""))
-        elif route in {"/api/admin/draft", "/api/admin/publish", "/api/admin/rollback",
-                       "/api/conventional/admin/draft", "/api/conventional/admin/publish", "/api/conventional/admin/rollback"}:
+        elif route in {"/api/admin/draft", "/api/admin/commit", "/api/admin/publish", "/api/admin/rollback",
+                       "/api/conventional/admin/draft", "/api/conventional/admin/commit", "/api/conventional/admin/publish", "/api/conventional/admin/rollback"}:
             store = self.server.conventional_store if route.startswith("/api/conventional/") else self.server.store
             changed = store.change(route.rsplit("/", 1)[-1], self.body())
             self.respond(200, {**changed, "role": role})

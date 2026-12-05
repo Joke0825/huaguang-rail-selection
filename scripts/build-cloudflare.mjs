@@ -9,7 +9,7 @@ if (!process.argv[2]) await rm(output, {recursive:true, force:true});
 await mkdir(output, {recursive:true});
 if ((await readdir(output)).length) throw new Error('Cloudflare output directory must be empty');
 
-for (const name of ['index.html', 'styles.css', 'app.js', 'admin.js', 'map.js', 'core.mjs', 'modes.mjs']) {
+for (const name of ['index.html', 'styles.css', 'app.js', 'admin.js', 'map.js', 'core.mjs', 'modes.mjs', 'network-layers.mjs']) {
   await cp(path.join(root, name), path.join(output, name));
 }
 await mkdir(path.join(output, 'assets'));

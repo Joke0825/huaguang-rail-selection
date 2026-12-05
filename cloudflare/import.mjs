@@ -285,7 +285,7 @@ export async function handleImport(request,env,session,store) {
     if (base.version!==record.base_version || base.revision!==record.revision) fail(409,'发布版本或草稿已改变，请重新预览。');
     const imported=JSON.parse(record.payload);
     const draft={...imported,geo:base.snapshot.geo};
-    const result=await store.saveDraft('high',{baseVersion:record.base_version,revision:record.revision,draft});
+    const result=await store.saveAndPublish('high',{baseVersion:record.base_version,revision:record.revision,draft,label:'导入车次数据'});
     return json(200,{...result,role:session.role});
   } catch(error) {
     if (error?.status >= 400 && error.status < 600) return json(error.status,{error:error.message});
