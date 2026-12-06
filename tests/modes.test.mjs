@@ -1,6 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { arrivalLabel, mergeGeography, restoreSelection } from '../modes.mjs';
+import { arrivalLabel, mergeGeography, restoreSelection, restoreCustomRegions } from '../modes.mjs';
+
+test('custom regions migrate the old switch and preserve per-mode choices and colors', () => {
+  const regions=[{id:'one',color:'#112233',defaultVisible:true},{id:'two',color:'#445566',defaultVisible:false}];
+  const hidden=restoreCustomRegions(regions,{},false);
+  assert.deepEqual([...hidden.ids],[]);
+  const shown=restoreCustomRegions(regions,{},true);
+  assert.deepEqual([...shown.ids],['one','two']);
+  const mode=restoreCustomRegions(regions,{customRegionIds:['two','deleted'],customRegionColors:{two:'#abcdef',one:'red',deleted:'#123456'}},true);
+  assert.deepEqual([...mode.ids],['two']);
+  assert.deepEqual(mode.colors,{two:'#abcdef'});
+  assert.equal(mode.regions[1].color,'#abcdef');
+  assert.equal(mode.defaults.two,'#445566');
+  assert.equal(regions[1].color,'#445566');
+  assert.deepEqual([...restoreCustomRegions(regions,{},undefined).ids],['one']);
+});
 
 test('arrival labels distinguish same day, next day and later arrivals', () => {
   assert.equal(arrivalLabel(0), '');

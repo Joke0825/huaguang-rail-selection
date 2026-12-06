@@ -210,13 +210,13 @@ export class RailMap {
     for (const feature of geo.cities?.features ?? []) {
       const d = featurePath(feature.geometry);
       if (d) borders.append(svgElement('path',{d,class:'city-boundary','fill-rule':'evenodd'}));
-      const {labelCenter,fullname,name,provinceName} = feature.properties ?? {};
-      if (coordinatesOf({lon:labelCenter?.[0],lat:labelCenter?.[1]}) && name && showCityLabel(name,provinceName)) {
+      const {labelCenter,fullname,name,provinceName,province} = feature.properties ?? {};
+      if (coordinatesOf({lon:labelCenter?.[0],lat:labelCenter?.[1]}) && name && showCityLabel(name,provinceName ?? province)) {
         const point = project(labelCenter);
         const [x,y] = point;
         const label = svgElement('text',{x,y,class:'city-label','data-city':fullname || name},name);
         cities.append(label);
-        this.cityLabels.push({point,label,key:JSON.stringify([provinceKey(provinceName),cityKey(name)]),name});
+        this.cityLabels.push({point,label,key:JSON.stringify([provinceKey(provinceName ?? province),fullname || name]),name});
       }
     }
     this.groups.cities.replaceChildren(borders);
@@ -343,9 +343,9 @@ export class RailMap {
       return;
     }
     this.groups.cityLabels.removeAttribute('display');
-    // City names remain visible independently of selected routes at every zoom.
-    for (const {label} of this.cityLabels) {
-      label.removeAttribute('display');
+    for (const {label,key} of this.cityLabels) {
+      if (this.routeCities?.has(key)) label.removeAttribute('display');
+      else label.setAttribute('display','none');
       label.style.fontSize = (8/scale)+'px';
     }
   }
@@ -355,8 +355,7 @@ export class RailMap {
     this.models = models;
     this.focus = focus;
     this.colorFor = colorFor;
-    const cities = routes.flatMap((route)=>route.stops ?? []).map((name)=>this.geo.stations?.[name]).filter(Boolean);
-    this.routeCities = new Set(cities.map((station)=>JSON.stringify([provinceKey(station.province),cityKey(station.city)])));
+    this.routeCities = routeCityIds(this.geo,routes);
     const indexed = new Map();
     for (const route of routes) {
       const model = models.get(route.id);
@@ -543,7 +542,7 @@ export class RailMap {
   }
 
   async exportLinesPNG(textColor) {
-    const svg = buildMapArtwork(this.geo, this.routes, this.models, this.colorFor, this.cityRadiation, textColor, this.cityRadiationCircles, this.networkLayers);
+    const svg = buildMapArtwork(this.geo, this.routes, this.models, this.colorFor, this.cityRadiation, textColor, this.cityRadiationCircles, this.networkLayers, this.visibleRegions);
     return rasterizePNG(svg);
   }
 
@@ -712,6 +711,20 @@ function resolveCity(geo, input) {
   return {coord:coordinatesOf(station),id};
 }
 
+export function routeCityIds(geo, routes) {
+  const ids=new Set();
+  for (const route of routes) for (const name of route.stops ?? []) {
+    const station=geo.stations?.[name];
+    if (!station) continue;
+    for (const city of [station.city,...(Array.isArray(station.cityAliases) ? station.cityAliases : [])]) {
+      if (!city) continue;
+      const match=resolveCity(geo,station.province ? `${station.province}/${city}` : city);
+      if (match?.feature) ids.add(match.id);
+    }
+  }
+  return ids;
+}
+
 // Radiation is a geographic direction overlay, independent of the railway geometry.
 export function radiationPairs(geo, radiation = {}) {
   if (!radiation.visible || !radiation.center) return [];
@@ -757,7 +770,7 @@ export function layoutMapLabels(items) {
     const [px,py]=item.point, size=item.kind==='province' ? 15 : item.endpoint || item.count>1 ? 13 : 11;
     const width=Array.from(item.name).length*size+8, height=size+7;
     let chosen=null;
-    for (let radius=0; radius<=300 && !chosen; radius+=10) {
+    for (let radius=0; radius<=(item.maxRadius ?? 300) && !chosen; radius+=10) {
       const steps=radius ? Math.max(8,Math.ceil(2*Math.PI*radius/14)) : 1;
       for (let i=0;i<steps;i+=1) {
         const angle=-Math.PI/2+i*2*Math.PI/steps;
@@ -778,7 +791,7 @@ export function layoutMapLabels(items) {
 }
 
 // Build a complete geographic image independently of the current viewport and UI.
-export function buildMapArtwork(geo, routes, models, colorFor, radiation = {}, textColor = '#374c42', circle = {}, networkLayers = {}) {
+export function buildMapArtwork(geo, routes, models, colorFor, radiation = {}, textColor = '#374c42', circle = {}, networkLayers = {}, visibleRegions = new Set()) {
   const features=geo.provinces?.features ?? [];
   if (!features.length) return '';
   const projected=[];
@@ -801,6 +814,19 @@ export function buildMapArtwork(geo, routes, models, colorFor, radiation = {}, t
   const cityBorder=isHexColor(appearance.cityBorder) ? appearance.cityBorder : '#c8d0c3';
   const shapes=features.map((feature,index) => `<path d="${featurePath(feature.geometry)}" fill="${index%4===0 ? alt : land}" stroke="${border}" stroke-width="1" vector-effect="non-scaling-stroke" fill-rule="evenodd"/>`).join('');
   const boundaries=(geo.cities?.features ?? []).map((feature) => `<path d="${featurePath(feature.geometry)}" fill="none" stroke="${cityBorder}" stroke-width=".55" vector-effect="non-scaling-stroke"/>`).join('');
+  const activeRegions=(geo.regions ?? []).filter((region)=>visibleRegions.has(region.id));
+  const regionShapes=activeRegions.map((region)=>{
+    const d=featurePath(region.geometry?.type==='Feature' ? region.geometry.geometry : region.geometry);
+    if (!d) return '';
+    const color=isHexColor(region.color) ? region.color : '#78985f';
+    const opacity=Number.isFinite(Number(region.opacity)) ? Math.max(0,Math.min(1,Number(region.opacity))) : .18;
+    return `<path data-region="${xml(region.id)}" d="${d}" fill="${color}" fill-opacity="${opacity}" stroke="${color}" stroke-width="1.2" vector-effect="non-scaling-stroke" fill-rule="evenodd"/>`;
+  }).join('');
+  const regionLabels=activeRegions.flatMap((region)=>{
+    if (!coordinatesOf({lon:region.labelCenter?.[0],lat:region.labelCenter?.[1]})) return [];
+    return [{name:region.shortName || region.name,point:screen(project(region.labelCenter)),kind:'region',maxRadius:28,
+      color:isHexColor(region.color) ? region.color : '#78985f'}];
+  });
   const network=normalizeNetworkLayers(networkLayers);
   const networkLines=Object.entries(network).flatMap(([kind,items]) => items.filter((item)=>item.visible && item.coordinates.length >= 2).map((item) =>
     `<path data-network-line="${xml(item.id)}" d="${linePath(item.coordinates)}" fill="none" stroke="${item.color}" stroke-opacity=".58" stroke-width="${kind==='bureaus' ? 1.2 : 1.5}" stroke-dasharray="${kind==='bureaus' ? '3 5' : '8 5'}" vector-effect="non-scaling-stroke"/>`)).join('');
@@ -818,47 +844,56 @@ export function buildMapArtwork(geo, routes, models, colorFor, radiation = {}, t
     const dash=segment.kind==='mapped' ? '15 4' : segment.kind==='schematic' ? '4 7' : '';
     return `<path d="${linePath(coords)}" fill="none" stroke="${isHexColor(color) ? color : '#b64d31'}" stroke-width="2.2" stroke-opacity=".82" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"${dash ? ` stroke-dasharray="${dash}"` : ''}/>`;
   }).join('');
-  const stationMap = new Map();
+  const stationMap = new Map(), stationByName = new Map();
   for (const route of routes) for (const name of new Set(route.stops ?? [])) {
     const station=geo.stations?.[name], coord=coordinatesOf(station);
     if (!coord) continue;
     const display=station.name || name;
     const key=JSON.stringify([display,coord.map((value)=>value.toFixed(4))]);
-    const previous=stationMap.get(key) ?? {name:display,point:screen(project(coord)),kind:'station',endpoint:false,count:0,province:provinceKey(station.province)};
-    previous.endpoint ||= name === route.from || name === route.to;
+    const previous=stationMap.get(key) ?? {name:display,point:screen(project(coord)),kind:'station',endpoint:false,count:0,province:provinceKey(station.province),city:cityKey(station.city),maxRadius:28};
+    previous.endpoint ||= name === route.from || name === route.to || name === route.stops?.[0] || name === route.stops?.at(-1);
+    if (previous.endpoint) previous.maxRadius = 40;
     previous.count += 1;
     stationMap.set(key,previous);
+    stationByName.set(name,previous);
   }
   const stationItems=[...stationMap.values()].sort((a,b)=>Number(b.endpoint)-Number(a.endpoint) || b.count-a.count);
-  const selectedCityIds=new Set();
-  const addCity=(name) => {
-    const city=resolveCity(geo,name);
-    if (city?.feature) selectedCityIds.add(city.id);
-  };
-  for (const route of routes) for (const name of route.stops ?? []) {
-    const station=geo.stations?.[name];
-    if (station?.city) addCity(station.province ? `${station.province}/${station.city}` : station.city);
+  // Prefer route endpoints, configured hubs, provincial capitals and shared stops.
+  const majorCities=new Set('北京 天津 上海 重庆 石家庄 太原 呼和浩特 沈阳 长春 哈尔滨 南京 杭州 合肥 福州 南昌 济南 郑州 武汉 长沙 广州 南宁 海口 成都 贵阳 昆明 拉萨 西安 兰州 西宁 银川 乌鲁木齐 深圳 大连 青岛 厦门 宁波 苏州'.split(' '));
+  const hubs=new Set(Array.isArray(geo.hubs) ? geo.hubs : []);
+  const chosenStations=new Set(stationItems.filter((station)=>station.endpoint));
+  for (const route of routes) {
+    const stops=route.stops ?? [], candidates=stops.slice(1,-1).flatMap((name,index)=>{
+      const station=stationByName.get(name); if (!station) return [];
+      const score=(hubs.has(name) ? 1000 : 0)+(majorCities.has(station.city) ? 400 : 0)+Math.min(200,station.count*20);
+      return [{station,index:index+1,score}];
+    }).sort((a,b)=>b.score-a.score || Math.abs(a.index-(stops.length-1)/2)-Math.abs(b.index-(stops.length-1)/2));
+    const selected=[];
+    for (const candidate of candidates) {
+      if (selected.length >= 3) break;
+      if (selected.some((item)=>Math.hypot(item.point[0]-candidate.station.point[0],item.point[1]-candidate.station.point[1])<40)) continue;
+      selected.push(candidate.station); chosenStations.add(candidate.station);
+    }
   }
-  if (radiation.visible) [radiation.center,...(radiation.targets ?? [])].forEach(addCity);
+  const labelStations=stationItems.filter((station)=>chosenStations.has(station));
+  const selectedCityIds=routeCityIds(geo,routes);
   const circles=Array.isArray(circle) ? circle : [circle];
-  circles.filter((item)=>item?.visible).forEach((item)=>addCity(item.center));
   const cityItems=(geo.cities?.features ?? []).flatMap((feature) => {
     const props=feature.properties ?? {}, center=props.labelCenter;
     const id=JSON.stringify([provinceKey(props.provinceName ?? props.province),props.fullname ?? props.name]);
     if (!selectedCityIds.has(id) || !coordinatesOf({lon:center?.[0],lat:center?.[1]}) ||
-      stationItems.some((station)=>station.name === props.name && station.province === provinceKey(props.provinceName ?? props.province))) return [];
-    return [{name:props.name,point:screen(project(center)),kind:'city',province:provinceKey(props.provinceName ?? props.province)}];
+      labelStations.some((station)=>station.name === props.name && station.province === provinceKey(props.provinceName ?? props.province))) return [];
+    return [{name:props.name,point:screen(project(center)),kind:'city',maxRadius:28,province:provinceKey(props.provinceName ?? props.province)}];
   });
   const provinceItems=features.flatMap((feature) => {
     const name=featureName(feature), center=provinceCenters[name] ?? feature.properties?.center;
     if (!center || cityItems.some((item)=>item.name===name && item.province===name)) return [];
     return [{name,point:screen(project(center)),kind:'province'}];
   });
-  const labels=layoutMapLabels([...stationItems,...cityItems,...provinceItems]).map(({name,kind,point,x,y,displaced,endpoint,count}) => {
+  const labels=layoutMapLabels([...labelStations,...cityItems,...provinceItems,...regionLabels]).map(({name,kind,x,y,endpoint,count,color:regionColor}) => {
     const station=kind==='station', city=kind==='city';
-    const color=(station || city) && isHexColor(textColor) ? textColor : station || city ? '#374c42' : '#65796f';
-    const leader=(station || city) && displaced ? `<line x1="${point[0]}" y1="${point[1]}" x2="${x}" y2="${y-4}" stroke="#71877d" stroke-width=".8"/>` : '';
-    return `${leader}<text${station ? ` data-station-label="${xml(name)}"` : ''} x="${x}" y="${y}" text-anchor="middle" font-size="${kind==='province' ? 15 : endpoint || count>1 ? 13 : 11}" font-weight="${endpoint || count>1 ? 700 : 600}" fill="${color}" paint-order="stroke" stroke="#fff" stroke-width="3">${xml(name)}</text>`;
+    const color=kind==='region' ? regionColor : (station || city) && isHexColor(textColor) ? textColor : station || city ? '#374c42' : '#65796f';
+    return `<text${station ? ` data-station-label="${xml(name)}"` : ''} x="${x}" y="${y}" text-anchor="middle" font-size="${kind==='province' ? 15 : endpoint || count>1 ? 13 : 11}" font-weight="${endpoint || count>1 ? 700 : 600}" fill="${color}" paint-order="stroke" stroke="#fff" stroke-width="3">${xml(name)}</text>`;
   }).join('');
   const stations=stationItems.map(({name,point:[x,y],endpoint,count}) =>
     `<circle data-map-station="${xml(name)}" cx="${x}" cy="${y}" r="${endpoint || count>1 ? 3.8 : 2.8}" fill="#fff" stroke="#374c42" stroke-width="1.2"/>`).join('');
@@ -872,5 +907,5 @@ export function buildMapArtwork(geo, routes, models, colorFor, radiation = {}, t
     if (!arrow) return [];
     return [`<path data-city-radiation-arrow="" d="${arrow.path}" fill="none" stroke="#245f8d" stroke-opacity=".82" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="8 5"/><polygon points="${arrow.head.map(pointString).join(' ')}" fill="#245f8d" fill-opacity=".88"/>`];
   }).join('');
-  return `<svg xmlns="${namespace}" width="3840" height="2160" viewBox="0 0 1920 1080"><g transform="${transform}">${shapes}${boundaries}${circleMarkup}${networkLines}${tracks}</g><g font-family="${overlayFont}">${networkLabels}${arrows}${stations}${labels}</g>${exportAttribution}</svg>`;
+  return `<svg xmlns="${namespace}" width="3840" height="2160" viewBox="0 0 1920 1080"><g transform="${transform}">${shapes}${boundaries}${regionShapes}${circleMarkup}${networkLines}${tracks}</g><g font-family="${overlayFont}">${networkLabels}${arrows}${stations}${labels}</g>${exportAttribution}</svg>`;
 }

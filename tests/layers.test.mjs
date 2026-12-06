@@ -97,8 +97,7 @@ test('qualified city names disambiguate province and full administrative names w
   assert.deepEqual(radiationPairs(geo,{center:'同名',targets:['郑州'],visible:true}),[]);
   assert.deepEqual(radiationPairs(geo,{center:'河南/郑州',targets:['河南省/郑州市'],visible:true}),[]);
   const svg=buildMapArtwork(geo,[],new Map(),()=>'#286e71',{center:'河南/郑州',targets:['台湾/嘉义县'],visible:true});
-  assert.match(svg,/>嘉义<\/text>/);
-  assert.equal((svg.match(/>嘉义<\/text>/g)??[]).length,1);
+  assert.doesNotMatch(svg,/>嘉义<\/text>/);
 });
 
 test('export label placement keeps nearby cities and provinces legible without overlapping', async () => {
@@ -150,23 +149,76 @@ test('multiple independent city circles retain visibility and radius in the map 
   const rendered=[...svg.matchAll(/data-city-radiation-circle=""[^>]* r="([\d.]+)"/g)].map((m)=>Number(m[1]));
   assert.equal(rendered.length,2);
   assert.ok(rendered[1]>rendered[0]*4);
-  assert.match(svg,/>郑州<\/text>/);
-  assert.match(svg,/>开封<\/text>/);
+  assert.doesNotMatch(svg,/>郑州<\/text>/);
+  assert.doesNotMatch(svg,/>开封<\/text>/);
   assert.doesNotMatch(svg,/>洛阳<\/text>/);
 });
 
 
-test('city level keeps all labels visible even at national scale and without selected routes', async () => {
+test('city level only shows cities touched by selected routes, including matching province', async () => {
   const {RailMap}=await import('../map.js');
-  const labels=Array.from({length:45},(_,index)=>({point:[100+index,120+index],name:`城市${index}`,key:`${index}`,label:{attrs:{display:'none'},style:{},setAttribute(k,v){this.attrs[k]=v},removeAttribute(k){delete this.attrs[k]}}}));
+  const labels=Array.from({length:3},(_,index)=>({point:[100+index,120+index],name:`城市${index}`,key:`${index}`,label:{attrs:{display:'none'},style:{},setAttribute(k,v){this.attrs[k]=v},removeAttribute(k){delete this.attrs[k]}}}));
   const layer={attrs:{},setAttribute(k,v){this.attrs[k]=v},removeAttribute(k){delete this.attrs[k]}};
   const map={view:{scale:.5},size:{w:600,h:500},boundaryLevel:'city',cityLabels:labels,routeCities:new Set(),
     root:{setAttribute(){}},groups:{cities:{removeAttribute(){},setAttribute(){}},labels:{children:[]},regionLabels:{children:[]},cityLabels:layer},screen:p=>p};
   RailMap.prototype.scalePlaceLabels.call(map);
   assert.equal(layer.attrs.display,undefined);
-  assert.equal(labels.filter(x=>x.label.attrs.display==='none').length,0);
+  assert.equal(labels.filter(x=>x.label.attrs.display==='none').length,3);
+  map.routeCities=new Set(['1']); RailMap.prototype.scalePlaceLabels.call(map);
+  assert.deepEqual(labels.map(x=>x.label.attrs.display),['none',undefined,'none']);
+  map.routeCities=new Set(['2']); RailMap.prototype.scalePlaceLabels.call(map);
+  assert.deepEqual(labels.map(x=>x.label.attrs.display),['none','none',undefined]);
   map.boundaryLevel='province'; RailMap.prototype.scalePlaceLabels.call(map);
   assert.equal(layer.attrs.display,'none');
+});
+
+test('route city matching uses province and unambiguous city names, including aliases', async()=>{
+  const {routeCityIds}=await import('../map.js');
+  const feature=(province,name,fullname)=>({properties:{province,name,fullname,labelCenter:[113,35]}});
+  const geo={cities:{features:[feature('河南','同名','同名市'),feature('河北','同名','同名市'),feature('河南','别名','别名市')]},
+    stations:{甲:{province:'河南省',city:'同名市',cityAliases:['别名市']},乙:{province:'河北',city:'同名市',cityAliases:{invalid:true}}}};
+  const id=(province,name)=>JSON.stringify([province,name]);
+  assert.deepEqual([...routeCityIds(geo,[{stops:['甲']}])].sort(),[id('河南','同名市'),id('河南','别名市')].sort());
+  assert.deepEqual([...routeCityIds(geo,[{stops:['乙']}])],[id('河北','同名市')]);
+  assert.equal(routeCityIds(geo,[]).size,0);
+});
+
+test('map export picks endpoints and major intermediate stations without label leader lines',async()=>{
+  const {buildMapArtwork}=await import('../map.js');
+  const stations=Object.fromEntries(Array.from({length:12},(_,i)=>[`站${i}`,{lon:100+i*1.4,lat:30+i*.35,province:'河南',city:i===6?'郑州':'普通'}]));
+  const route={id:'long',from:'站0',to:'站11',stops:Object.keys(stations)};
+  const geo={stations,provinces:{features:[{properties:{name:'河南'},geometry:{type:'Polygon',coordinates:[[[95,25],[125,25],[125,42],[95,25]]]}}]}};
+  const svg=buildMapArtwork(geo,[route],new Map(),()=> '#286e71');
+  assert.match(svg,/data-station-label="站0"/);
+  assert.match(svg,/data-station-label="站11"/);
+  assert.match(svg,/data-station-label="站6"/);
+  assert.ok((svg.match(/data-station-label=/g)??[]).length<route.stops.length);
+  assert.equal((svg.match(/data-map-station=/g)??[]).length,route.stops.length);
+  assert.doesNotMatch(svg,/<line\b/);
+});
+
+test('map export includes only visible custom areas with their current colors',async()=>{
+  const {buildMapArtwork}=await import('../map.js');
+  const geometry={type:'Polygon',coordinates:[[[110,30],[118,30],[118,40],[110,30]]]};
+  const geo={provinces:{features:[{properties:{name:'河南'},geometry}]},regions:[
+    {id:'shown',name:'显示区',color:'#ac1432',geometry}, {id:'hidden',name:'隐藏区',color:'#128765',geometry}]};
+  const svg=buildMapArtwork(geo,[],new Map(),()=> '#286e71',{},'#374c42',[],{},new Set(['shown']));
+  assert.match(svg,/data-region="shown"[^>]*fill="#ac1432"/);
+  assert.doesNotMatch(svg,/data-region="hidden"/);
+});
+
+test('custom area labels do not cover the station at their center',async()=>{
+  const {buildMapArtwork}=await import('../map.js');
+  const geometry={type:'Polygon',coordinates:[[[110,30],[118,30],[118,40],[110,30]]]};
+  const geo={provinces:{features:[{properties:{name:'河南'},geometry}]},
+    stations:{郑州东:{lon:113.6,lat:34.7,province:'河南',city:'郑州'}},
+    regions:[{id:'r',name:'测试区域',color:'#ac1432',labelCenter:[113.6,34.7],geometry}]};
+  const route={id:'g',from:'郑州东',to:'郑州东',stops:['郑州东']};
+  const svg=buildMapArtwork(geo,[route],new Map(),()=> '#286e71',{},'#374c42',[],{},new Set(['r']));
+  const station=svg.match(/data-station-label="郑州东" x="([^"]+)" y="([^"]+)"/);
+  const region=svg.match(/<text x="([^"]+)" y="([^"]+)"[^>]*>测试区域<\/text>/);
+  assert.ok(station);
+  if (region) assert.notDeepEqual(region.slice(1),station.slice(1));
 });
 
 test('circle color is retained for the screen and used by exported artwork',async()=>{

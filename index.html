@@ -104,7 +104,10 @@
               <div class="region-menu" aria-label="辐射图层">
                 <div class="region-menu-heading"><strong>经济区域辐射</strong><button id="region-clear" class="button button-text" type="button">全部隐藏</button></div>
                 <div id="economic-region-options" class="region-options"></div>
-                <div class="custom-region-setting"><label for="radiation"><input type="checkbox" id="radiation" role="switch"> 河南核心区域</label></div>
+                <div class="custom-region-setting">
+                  <strong>自定义核心区域</strong>
+                  <div id="custom-region-options" class="custom-region-options" aria-label="自定义核心区域"></div>
+                </div>
                 <p class="muted region-note">业务展示范围，可重叠。</p>
               </div>
             </details>
@@ -126,10 +129,13 @@
                 <p class="muted region-note">箭头为城市间辐射方向示意，不代表实际线路走向。</p>
               </div>
             </details>
-            <button class="button" type="button" id="exit-presentation" hidden>退出演示</button>
           </div>
         </div>
         <div class="map-canvas" id="map-canvas">
+          <div id="presentation-toolbar" class="presentation-toolbar" role="group" aria-label="演示操作" hidden>
+            <button class="button" type="button" id="presentation-toggle" aria-pressed="true">显示工具</button>
+            <button class="button" type="button" id="exit-presentation">退出演示</button>
+          </div>
           <svg id="rail-map" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="高铁车次地图">
             <title>高铁车次地图</title>
             <defs><pattern id="grid" width="42" height="42" patternUnits="userSpaceOnUse"><path d="M 42 0 H 0 V 42" fill="none" stroke="#c4d8d8" stroke-opacity=".28"/></pattern></defs>

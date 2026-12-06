@@ -278,6 +278,13 @@ dialog::backdrop { background:#20342d78; }
 .region-options input,.custom-region-setting input { accent-color:#567063; margin-inline:1px 3px; }
 .region-color { border-radius:3px; width:10px; height:10px; background:var(--chip-color); flex:none; }
 .custom-region-setting { border-top:1px solid var(--line); padding-top:3px; margin-top:3px; }
+.custom-region-setting strong { display:block; margin:5px 0; font-size:13px; }
+.custom-region-options { max-height:170px; overflow-y:auto; }
+.custom-region-row { display:flex; align-items:center; gap:5px; min-height:32px; }
+.custom-region-row .custom-region-label { flex:1; min-width:0; }
+.custom-region-row .custom-region-label span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.custom-region-color { width:28px; height:25px; padding:1px; border:1px solid #d6e2da; border-radius:4px; background:white; cursor:pointer; }
+.custom-region-reset { padding:2px 3px; border:0; background:transparent; color:#567063; font-size:11px; cursor:pointer; }
 .region-note { font-size:11px; }
 .area-breakdown { margin:3px 0 0; padding:0; list-style:none; }
 .area-breakdown li { display:grid; grid-template-columns:45px minmax(0,1fr); gap:6px; padding:3px 0; border-bottom:1px solid #ebeeeb; }
@@ -333,6 +340,18 @@ dialog::backdrop { background:#20342d78; }
 .network-option, .network-bureau-toggle { display:flex; align-items:center; gap:5px; font-size:12px; cursor:pointer; }
 .network-bureau-toggle { margin-top:10px; font-weight:600; }
 .network-swatch { width:12px; height:4px; border-radius:2px; flex:none; }
+
+/* Presentation controls remain available even when the surrounding UI is hidden. */
+.presentation-toolbar { position:absolute; z-index:5; top:10px; right:10px; display:flex; gap:6px; }
+.presentation-toolbar[hidden] { display:none; }
+.presentation-toolbar .button { min-height:30px; padding-inline:9px; background:#fafbf5ed; font-size:12px; }
+.presentation:not(.presentation-clean) .map-buttons { top:50px; }
+#workspace.presentation.presentation-clean { grid-template-columns:minmax(0,1fr); gap:0; padding:0; }
+.presentation-clean .details,.presentation-clean .map-head,.presentation-clean .map-footer,
+.presentation-clean .map-overlay,.presentation-clean .map-legend,.presentation-clean .north,
+.presentation-clean .map-message { display:none; }
+.presentation-clean .map-panel { border:0; border-radius:0; }
+.presentation-clean .map-canvas { border:0; }
 .radiation-circle-label { display:flex; align-items:center; gap:4px; }
 .radiation-circle-remove { border:0; background:transparent; color:#92523c; font-size:12px; }
 .radiation-circle-item input[type="range"] { width:70%; accent-color:#567063; vertical-align:middle; }

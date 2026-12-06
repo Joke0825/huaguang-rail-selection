@@ -1,7 +1,7 @@
 import { coordinatesOf, groupRouteAreas, groupStats, matchesRouteArea, routeGeometry, searchRoutes, STATUS, uniqueRoutePoints } from './core.mjs';
 import { RailMap } from './map.js';
 import { bindAdmin } from './admin.js';
-import { arrivalLabel, filterChoices, mergeGeography, restoreSelection } from './modes.mjs';
+import { arrivalLabel, filterChoices, mergeGeography, restoreSelection, restoreCustomRegions } from './modes.mjs';
 import { buildNetworkLayers, NETWORK_CORRIDORS } from './network-layers.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -115,7 +115,7 @@ const modeState = {
 const state = {
   mode:'high', radiationCenter:'', radiationTargets:[], radiationVisible:false, radiationCircles:[], circleCenter:'', radiationRadius:250,
   data: null, selected: new Set(), focus: null, query:'', group:'', pickedOnly:false,
-  region: false, economic:new Set(Array.isArray(previous.economic) ? previous.economic : []),
+  customRegionIds:new Set(), customRegionColors:{}, customRegionDefaults:{}, economic:new Set(Array.isArray(previous.economic) ? previous.economic : []),
   networkCorridors:new Set(Array.isArray(previous.networkCorridors) ? previous.networkCorridors : []), networkBureaus:Boolean(previous.networkBureaus), networkData:null,
   boundary:previous.boundary === 'province' ? 'province' : 'city', province:'', city:'',
   frame:0, progress:0, playing:false, staticMode:false, models:new Map(), areas:new Map(), allAreas:new Map(),
@@ -143,9 +143,9 @@ function notify(message) {
 }
 function save() {
   if (!state.data) return;
-  modeState[state.mode] = {selected:[...state.selected],focus:state.focus,center:state.radiationCenter,targets:state.radiationTargets,visible:state.radiationVisible,circles:state.radiationCircles,circleCenter:state.circleCenter,radius:state.radiationRadius};
+  modeState[state.mode] = {selected:[...state.selected],focus:state.focus,center:state.radiationCenter,targets:state.radiationTargets,visible:state.radiationVisible,circles:state.radiationCircles,circleCenter:state.circleCenter,radius:state.radiationRadius,customRegionIds:[...state.customRegionIds],customRegionColors:state.customRegionColors};
   try {
-    localStorage.setItem(storedKey,JSON.stringify({modes:modeState,region:state.region,economic:[...state.economic],boundary:state.boundary,networkCorridors:[...state.networkCorridors],networkBureaus:state.networkBureaus}));
+    localStorage.setItem(storedKey,JSON.stringify({modes:modeState,region:state.customRegionIds.size > 0,economic:[...state.economic],boundary:state.boundary,networkCorridors:[...state.networkCorridors],networkBureaus:state.networkBureaus}));
   } catch { /* browser settings may deny local persistence */ }
 }
 
@@ -194,7 +194,12 @@ async function load(reload=false) {
     const area = await areaData;
     if (serial !== loadingSerial) return null;
     data.geo ??= {};
-    const originalRegions = data.geo.regions ?? [];
+    const saved = modeState[mode];
+    const restoredRegions = restoreCustomRegions(data.geo.regions ?? [],saved,previous.region);
+    const originalRegions = restoredRegions.regions;
+    state.customRegionIds = restoredRegions.ids;
+    state.customRegionColors = restoredRegions.colors;
+    state.customRegionDefaults = restoredRegions.defaults;
     data.geo = {
       ...data.geo, cities:area?.cities ?? data.geo.henanCities,
       regions:[...originalRegions,...(area?.regions ?? [])],
@@ -209,7 +214,6 @@ async function load(reload=false) {
     state.data = data;
     state.areas = new Map(data.routes.map((route) => [route.id,groupRouteAreas([route],data.geo.stations,{includeAliases:true})]));
     state.allAreas = groupRouteAreas(data.routes,data.geo.stations,{includeAliases:true});
-    const saved = modeState[mode];
     const selection = restoreSelection(saved,data.routes);
     state.selected = new Set(selection.selected);
     state.focus = selection.focus;
@@ -220,12 +224,6 @@ async function load(reload=false) {
     state.radiationRadius = Number.isFinite(saved.radius) ? Math.max(50,Math.min(1000,saved.radius)) : 250;
     state.radiationCircles = Array.isArray(saved.circles) ? saved.circles.filter((circle) => circle && typeof circle.center === 'string') :
       saved.circle && saved.center ? [{center:saved.center,visible:true,radiusKm:state.radiationRadius}] : [];
-    state.region = hasLoaded ? state.region : (typeof previous.region === 'boolean' ? previous.region :
-      Boolean(originalRegions.some((region) => region.defaultVisible ?? true)));
-    $('radiation').checked = state.region;
-    $('radiation').disabled = !originalRegions.length;
-    const customLabel = $('radiation').parentElement;
-    customLabel.lastChild.textContent = originalRegions.length===1 ? ' '+originalRegions[0].name : ' 自定义核心区域';
     $('boundary-level').value = state.boundary;
     $('dataset-label').textContent = mode === 'conventional' ? '普铁资源库' : '高铁资源库';
     $('page-title').textContent = mode === 'high' ? '高铁媒体选线' : '普铁媒体选线';
@@ -412,15 +410,13 @@ function updateCityRadiation(persist=true) {
 }
 
 function visibleRegionIds() {
-  const active = [...state.economic];
-  if (state.region) active.push(...(state.customRegions ?? []).map((region)=>region.id));
-  return new Set(active);
+  return new Set([...state.economic,...state.customRegionIds]);
 }
 
 function renderRegionChoices() {
   const options = $('economic-region-options');
   const regions = state.economicRegions ?? [];
-  $('region-number').textContent = `${state.economic.size}/${regions.length || 7}`;
+  updateRegionCount();
   const items = document.createDocumentFragment();
   for (const region of regions) {
     const label = make('label');
@@ -436,10 +432,37 @@ function renderRegionChoices() {
     items.append(label);
   }
   options.replaceChildren(items);
+  const customOptions = $('custom-region-options');
+  const custom = state.customRegions ?? [];
+  if (!custom.length) { customOptions.replaceChildren(make('p','muted region-note','暂无自定义区域，可在数据后台添加。')); return; }
+  customOptions.replaceChildren(...custom.map((region) => {
+    const row = make('div','custom-region-row');
+    const label = make('label','custom-region-label');
+    const check = make('input'); check.type='checkbox'; check.checked=state.customRegionIds.has(region.id);
+    check.setAttribute('aria-label',`显示 ${region.name}`);
+    check.addEventListener('change',() => {
+      if (check.checked) state.customRegionIds.add(region.id); else state.customRegionIds.delete(region.id);
+      updateRegions();
+    });
+    label.append(check,make('span','',region.name));
+    const color = make('input','custom-region-color'); color.type='color';
+    color.value = state.customRegionColors[region.id] ?? state.customRegionDefaults[region.id];
+    color.setAttribute('aria-label',`${region.name} 颜色`);
+    color.addEventListener('input',() => { state.customRegionColors[region.id]=color.value; region.color=color.value; updateRegions(); });
+    const reset = button('custom-region-reset','恢复',() => {
+      delete state.customRegionColors[region.id]; region.color=state.customRegionDefaults[region.id]; color.value=region.color; updateRegions();
+    });
+    reset.setAttribute('aria-label',`恢复 ${region.name} 默认颜色`);
+    row.append(label,color,reset); return row;
+  }));
+}
+
+function updateRegionCount() {
+  $('region-number').textContent = `${state.economic.size + state.customRegionIds.size}/${(state.economicRegions?.length ?? 0) + (state.customRegions?.length ?? 0)}`;
 }
 
 function updateRegions() {
-  $('region-number').textContent = `${state.economic.size}/${state.economicRegions?.length || 7}`;
+  updateRegionCount();
   map.setRegions(visibleRegionIds());
   if (state.data) drawMap(false);
   save();
@@ -805,10 +828,6 @@ $('tab-picked').addEventListener('click',() => { state.pickedOnly=true; drawList
 $('group-filter').addEventListener('change',(event) => { state.group=event.target.value; drawList(); });
 $('clear-combo').addEventListener('click',() => useCombo([]));
 $('example-combo').addEventListener('click',() => useCombo(example));
-$('radiation').addEventListener('change',(event) => {
-  state.region = event.target.checked;
-  updateRegions();
-});
 $('radiation-center').addEventListener('change',(event) => {
   state.radiationCenter = event.target.value;
   state.radiationTargets = state.radiationTargets.filter((name) => name !== state.radiationCenter);
@@ -856,8 +875,7 @@ $('economic-region-options').addEventListener('change',(event)=>{
 });
 $('region-clear').addEventListener('click',()=>{
   state.economic.clear();
-  state.region=false;
-  $('radiation').checked=false;
+  state.customRegionIds.clear();
   renderRegionChoices();
   updateRegions();
 });
@@ -885,19 +903,25 @@ $('progress').addEventListener('input',(event) => { stopAnimation(); renderProgr
 $('station-close').addEventListener('click',() => $('station-dialog').close());
 document.querySelectorAll('.mobile-tabs [data-view]').forEach((element) => element.addEventListener('click',() => setView(element.dataset.view)));
 const workspace = $('workspace');
+let presentationClean = true;
 function setPresentation(active, fallback=false) {
   workspace.classList.toggle('presentation',active);
   workspace.classList.toggle('fallback',active && fallback);
+  workspace.classList.toggle('presentation-clean',active && presentationClean);
   document.body.classList.toggle('presentation-open',active);
-  $('exit-presentation').hidden = !active;
+  $('presentation-toolbar').hidden = !active;
+  $('presentation-toggle').textContent = presentationClean ? '显示工具' : '隐藏工具';
+  $('presentation-toggle').setAttribute('aria-pressed',String(!presentationClean));
 }
 async function endPresentation() {
   if (document.fullscreenElement === workspace) {
-    await document.exitFullscreen();
-  } else setPresentation(false);
+    try { await document.exitFullscreen(); } catch { /* Browser may already have exited on Escape. */ }
+  }
+  setPresentation(false);
 }
 $('fullscreen').addEventListener('click',async () => {
   setView('map');
+  presentationClean = true;
   try {
     if (!workspace.requestFullscreen) throw new Error('Fullscreen unavailable');
     await workspace.requestFullscreen();
@@ -905,10 +929,14 @@ $('fullscreen').addEventListener('click',async () => {
     setPresentation(true,true);
   }
 });
+$('presentation-toggle').addEventListener('click',() => {
+  presentationClean = !presentationClean;
+  setPresentation(true,workspace.classList.contains('fallback'));
+});
 $('exit-presentation').addEventListener('click',endPresentation);
 document.addEventListener('fullscreenchange',() => setPresentation(document.fullscreenElement === workspace));
 document.addEventListener('keydown',(event) => {
-  if (event.key === 'Escape' && workspace.classList.contains('fallback') && !document.querySelector('dialog[open]')) {
+  if (event.key === 'Escape' && workspace.classList.contains('presentation') && !document.querySelector('dialog[open]')) {
     endPresentation();
   }
 });
