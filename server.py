@@ -1,6 +1,7 @@
 """Local HTTP server and version store for the rail selector."""
 
 from argparse import ArgumentParser
+from collections import OrderedDict
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -174,17 +175,21 @@ def prepare_snapshot(draft):
 
 
 class Store:
+    @staticmethod
+    def create_schema(connection):
+        connection.execute("""CREATE TABLE IF NOT EXISTS versions (
+            id TEXT PRIMARY KEY, created_at TEXT NOT NULL, label TEXT NOT NULL, payload TEXT NOT NULL
+        )""")
+        connection.execute("""CREATE TABLE IF NOT EXISTS active (
+            singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+            current_id TEXT NOT NULL REFERENCES versions(id), draft TEXT, draft_revision TEXT
+        )""")
+
     def __init__(self, path, project, *, conventional=False):
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         with self.transaction(write=True) as connection:
-            connection.execute("""CREATE TABLE IF NOT EXISTS versions (
-                id TEXT PRIMARY KEY, created_at TEXT NOT NULL, label TEXT NOT NULL, payload TEXT NOT NULL
-            )""")
-            connection.execute("""CREATE TABLE IF NOT EXISTS active (
-                singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
-                current_id TEXT NOT NULL REFERENCES versions(id), draft TEXT, draft_revision TEXT
-            )""")
+            self.create_schema(connection)
             if connection.execute("SELECT 1 FROM active").fetchone() is None:
                 catalog = load_file(project / "data" / ("conventional.json" if conventional else "routes.json"))
                 geo = load_file(project / "data" / "geo.json")
@@ -512,6 +517,17 @@ class RailHandler(BaseHTTPRequestHandler):
     def login(self):
         password = self.body(MAX_CREDENTIAL_PAYLOAD).get("password")
         with self.server.login_lock:
+            if self.server.public_origin:
+                # The loopback-only backend receives this header from the site's reverse proxy.
+                # The proxy replaces any client value with the address on the incoming socket.
+                ip = self.headers.get("X-Real-IP") or self.client_address[0]
+                attempts = self.server.login_attempts
+                now = monotonic()
+                while attempts and next(iter(attempts.values()))[0] <= now - 60:
+                    attempts.popitem(last=False)
+                start, count = attempts.get(ip, (now, 0))
+                require(count < 10 and (ip in attempts or len(attempts) < 4096), "登录尝试过多，请稍后重试。", 429)
+                attempts[ip] = (start, count + 1)
             credential = self.server.credentials.authenticate(password)
         require(credential, "管理密码不正确。", 401)
         current = self.session()
@@ -588,6 +604,7 @@ def build_server(root, state_dir, password=None, port=8786, *, public_origin=Non
     server.bootstrap_password = bootstrap_password
     server.lock = threading.RLock()
     server.login_lock = threading.Lock()
+    server.login_attempts = OrderedDict()
     server.sessions = {}
     server.previews = {}
     return server

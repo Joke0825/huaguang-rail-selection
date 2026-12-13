@@ -1,0 +1,31 @@
+[Unit]
+Description=Rail selection and shared catalogue
+After=network.target
+
+[Service]
+Type=simple
+User=huaguang-rail
+DynamicUser=yes
+StateDirectory=huaguang-rail
+StateDirectoryMode=0700
+WorkingDirectory=/opt/huaguang-rail/app
+Environment=PYTHONPATH=/opt/huaguang-rail/lib
+Environment=PYTHONUNBUFFERED=1
+Environment=PUBLIC_ORIGIN=https://huaguangshiji.online
+ExecStartPre=/usr/bin/test -s /var/lib/huaguang-rail/rail.sqlite3
+ExecStartPre=/usr/bin/test -s /var/lib/huaguang-rail/conventional.sqlite3
+ExecStartPre=/usr/bin/test -s /var/lib/huaguang-rail/credentials.sqlite3
+ExecStart=/usr/bin/python3 -B server.py --port 8786 --state-dir /var/lib/huaguang-rail
+Restart=on-failure
+RestartSec=4
+UMask=0077
+NoNewPrivileges=true
+ProtectHome=true
+PrivateTmp=true
+ProtectSystem=strict
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

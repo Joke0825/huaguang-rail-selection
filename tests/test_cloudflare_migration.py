@@ -1,4 +1,10 @@
 import importlib.util
+import json
+from contextlib import closing
+import os
+from deploy.restore_d1 import restore
+from server import Store
+from rail_auth import CredentialStore
 import sqlite3
 import tempfile
 import unittest
@@ -10,6 +16,45 @@ migration = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(migration)
 
 class MigrationTest(unittest.TestCase):
+    def test_restore_d1_preserves_history_active_draft_and_logins(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            sql, target = folder/'rail.sql', folder/'state'
+            with closing(sqlite3.connect(':memory:')) as db:
+                for name in ['auth','catalog','import']:
+                    db.executescript((ROOT/'cloudflare'/f'{name}-schema.sql').read_text())
+                for mode,code in [('high','G1'),('conventional','K1')]:
+                    for index in ['1','2','3']:
+                        key = mode + index
+                        raw = json.dumps({'routes':[{'id':key,'code':code,'from':'甲','to':'乙','stops':['甲','乙']}],
+                                          'summary':{},'groups':[],'issues':[], 'geo':{'stations':{},'regions':[]}})
+                        db.executemany('INSERT INTO catalog_parts VALUES (?,?,?)', [(key,1,raw[32:]),(key,0,raw[:32])])
+                        if index != '3':
+                            db.execute('INSERT INTO catalog_versions(id,mode,created_at,label,snapshot_id) VALUES(?,?,?,?,?)',
+                                       (key,mode,'2026',key,key))
+                    db.execute('INSERT INTO catalog_active VALUES(?,?,?,?)', (mode, mode+'2', mode+'3','revision'))
+                user = CredentialStore.parameters('u','Test','super',b'test-passphrase')
+                db.execute('INSERT INTO credentials VALUES(?,?,?,?,?,?,?)', user)
+                sql.write_text('\n'.join(db.iterdump()))
+                restore(sql,target)
+                with self.assertRaises(FileExistsError):
+                    restore(sql,target)
+                for mode,filename in [('high','rail.sqlite3'),('conventional','conventional.sqlite3')]:
+                    store=Store(target/filename,folder)
+                    self.assertEqual(store.public()['version']['id'], mode+'2')
+                    self.assertEqual([v['id'] for v in store.admin()['history']], [mode+'2',mode+'1'])
+                    self.assertEqual(store.admin()['draft']['routes'][0]['id'], mode+'3')
+                    self.assertEqual(store.admin()['revision'], 'revision')
+                self.assertEqual(CredentialStore(target).authenticate('test-passphrase')['role'],'super')
+                self.assertEqual(len(list(target.iterdir())),3)
+                if os.name=='posix':
+                    self.assertTrue(all(x.stat().st_mode & 0o077 == 0 for x in target.iterdir()))
+                db.execute('DELETE FROM catalog_parts WHERE part_index=0')
+                sql.write_text('\n'.join(db.iterdump()))
+                with self.assertRaises(ValueError):
+                    restore(sql,folder/'invalid')
+                self.assertFalse((folder/'invalid').exists())
+
     def test_versions_drafts_and_password_hashes_are_preserved_without_sessions(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)

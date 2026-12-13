@@ -22,3 +22,9 @@ __pycache__/
 *.zip
 rail-backup-*/
 后台初始密码*.txt
+
+# Private encrypted transfer bundles and temporary receiver keys
+*.age
+*.agekey
+rail.sql
+*.d1-export.sql

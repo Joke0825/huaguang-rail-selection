@@ -1,0 +1,33 @@
+{
+	admin off
+	auto_https disable_redirects
+	servers {
+		protocols h1 h2
+	}
+}
+
+http://huaguangshiji.online, http://www.huaguangshiji.online, https://www.huaguangshiji.online {
+	@read method GET HEAD
+	redir @read https://huaguangshiji.online{uri} 308
+	respond 403
+}
+
+https://huaguangshiji.online {
+	encode gzip
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		X-Frame-Options DENY
+	}
+	request_body {
+		max_size 52428800
+	}
+	reverse_proxy 127.0.0.1:8786 {
+		header_up X-Real-IP {remote_host}
+		transport http {
+			dial_timeout 3s
+			response_header_timeout 90s
+		}
+	}
+}

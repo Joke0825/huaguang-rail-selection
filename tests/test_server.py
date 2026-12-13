@@ -172,6 +172,17 @@ class ServerTest(unittest.TestCase):
             with self.subTest(origin=invalid), self.assertRaises(ValueError):
                 build_server(self.root, self.root / "private", port=0, public_origin=invalid)
 
+    def test_public_login_limit_is_per_client_and_expires(self):
+        self.server.public_origin = 'https://rail.example.com'
+        headers = {'Host':'rail.example.com', 'Origin':self.server.public_origin, 'X-Real-IP':'192.0.2.1'}
+        with patch('server.monotonic', return_value=300):
+            for _ in range(10):
+                self.assertEqual(self.call('POST', '/api/login', {}, headers=headers)[0], 401)
+            self.assertEqual(self.call('POST', '/api/login', {}, headers=headers)[0], 429)
+            self.assertEqual(self.call('POST', '/api/login', {}, headers={**headers, 'X-Real-IP':'192.0.2.2'})[0], 401)
+        with patch('server.monotonic', return_value=360):
+            self.assertEqual(self.call('POST', '/api/login', {}, headers=headers)[0], 401)
+
     def test_read_only_access_and_safe_static_paths(self):
         self.assertEqual(self.call("GET", "/")[0], 200)
         self.assertEqual(self.call("GET", "/server.py")[0], 404)

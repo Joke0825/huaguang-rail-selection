@@ -1,0 +1,27 @@
+[Unit]
+Description=HTTPS for huaguangshiji.online
+Wants=network-online.target huaguang-rail.service
+After=network-online.target huaguang-rail.service
+
+[Service]
+Type=simple
+User=huaguang-web
+DynamicUser=yes
+StateDirectory=huaguang-web
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/huaguang-web
+Environment=XDG_DATA_HOME=/var/lib/huaguang-web/data
+Environment=XDG_CONFIG_HOME=/var/lib/huaguang-web/config
+ExecStart=/opt/huaguang-rail/bin/caddy run --config /opt/huaguang-rail/Caddyfile --adapter caddyfile
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+Restart=on-failure
+RestartSec=4
+UMask=0077
+NoNewPrivileges=true
+ProtectHome=true
+PrivateTmp=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target
