@@ -8,5 +8,8 @@
   "preview_urls": false,
   "assets": { "directory": "./build/public", "binding": "ASSETS", "run_worker_first": true },
   "d1_databases": [{ "binding": "DB", "database_name": "huaguang-rail-data", "database_id": "4813ae84-5777-48d5-bbc0-4fc211b8ee3e" }],
-  "vars": { "PUBLIC_ORIGIN": "https://huaguang-rail-selection.1728213684.workers.dev" }
+  "vars": {
+    "PUBLIC_ORIGIN": "https://huaguangshiji.online",
+    "WORKERS_ORIGIN": "https://huaguang-rail-selection.1728213684.workers.dev"
+  }
 }

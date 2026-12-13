@@ -10,20 +10,24 @@ const check=(password,record)=>timingSafeEqual(derive(password,record.salt),Buff
 const bind=(db,sql,...args)=>db.prepare(sql).bind(...args);
 const changes=(result)=>Number(result?.meta?.changes ?? 0);
 
-function configuredOrigin(env) {
+function configuredOrigin(value) {
   let parsed;
-  try {parsed=new URL(env.PUBLIC_ORIGIN);} catch {throw fail(503,'公网地址尚未配置。');}
-  if (parsed.protocol!=='https:' || parsed.origin!==env.PUBLIC_ORIGIN || parsed.username || parsed.password || parsed.pathname!=='/' || parsed.search || parsed.hash)
+  try {parsed=new URL(value);} catch {throw fail(503,'公网地址尚未配置。');}
+  if (parsed.protocol!=='https:' || parsed.origin!==value || parsed.username || parsed.password || parsed.pathname!=='/' || parsed.search || parsed.hash)
     throw fail(503,'公网地址配置不正确。');
   return parsed.origin;
 }
 function assertHost(request,env) {
-  if (new URL(request.url).origin!==configuredOrigin(env)) throw fail(403,'请求主机不匹配。');
+  const origin=new URL(request.url).origin;
+  if (origin!==configuredOrigin(env.PUBLIC_ORIGIN) &&
+      (!env.WORKERS_ORIGIN || origin!==configuredOrigin(env.WORKERS_ORIGIN)))
+    throw fail(403,'请求主机不匹配。');
+  return origin;
 }
 export function requireSameOrigin(request,env) {
-  assertHost(request,env);
+  const origin=assertHost(request,env);
   if (!['GET','HEAD','OPTIONS'].includes(request.method) &&
-      (request.headers.get('Origin')!==env.PUBLIC_ORIGIN || request.headers.get('Sec-Fetch-Site')==='cross-site'))
+      (request.headers.get('Origin')!==origin || request.headers.get('Sec-Fetch-Site')==='cross-site'))
     throw fail(403,'请从当前页面提交管理操作。');
 }
 function password(value,{newPassword=false}={}) {

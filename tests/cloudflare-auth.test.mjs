@@ -59,6 +59,32 @@ test('secure session contract, CSRF and logout',async()=>{
   await assert.rejects(requireSession(req('/api/admin',{cookie}),e),{status:401});
 });
 
+test('production and workers.dev allow only their own origin for login and writes',async()=>{
+  const old='https://rail.example.workers.dev';
+  const e={...env(),WORKERS_ORIGIN:old};
+  await bootstrapCredentials(e,initial);
+  for (const site of [origin,old]) {
+    const loginRequest=new Request(site+'/api/login',{
+      method:'POST',headers:{Origin:site,'Content-Type':'application/json','CF-Connecting-IP':'203.0.113.22'},
+      body:JSON.stringify({password:initial.adminPassword})
+    });
+    const result=await handleAuth(loginRequest,e);
+    assert.equal(result.status,200);
+    const cookie=result.headers.get('set-cookie').split(';')[0];
+    const session=await requireSession(new Request(site+'/api/admin',{headers:{Cookie:cookie}}),e);
+    assert.equal(session.role,'admin');
+    for (const other of [site===old?origin:old,'null','https://unlisted.example']) {
+      const cross=new Request(site+'/api/admin/commit',{method:'POST',headers:{Origin:other}});
+      assert.throws(()=>requireSameOrigin(cross,e),{status:403});
+    }
+  }
+  for (const host of ['http://rail.example.com','https://rail.example.com.other.example','https://www.rail.example.com']) {
+    const foreign=new Request(host+'/api/login',{method:'POST',headers:{Origin:host}});
+    assert.throws(()=>requireSameOrigin(foreign,e),{status:403});
+  }
+  assert.throws(()=>requireSameOrigin(req('/api/admin'),{...e,PUBLIC_ORIGIN:''}),{status:503});
+});
+
 test('ordinary admins cannot manage credentials; removed user is revoked immediately',async()=>{
   const e=env(); await bootstrapCredentials(e,initial);
   const admin=await login(e), sup=await login(e,initial.superPassword);

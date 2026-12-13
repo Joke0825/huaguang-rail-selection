@@ -20,7 +20,13 @@ export function createRouter(deps={}) {
   const session=deps.session??requireSession, sameOrigin=deps.sameOrigin??requireSameOrigin, importer=deps.importer??handleImport;
   return {async fetch(request,env) {
     try {
-      const path=new URL(request.url).pathname, method=request.method;
+      const url=new URL(request.url),path=url.pathname,method=request.method;
+      // Keep selections and cookies on the apex. Never redirect a submitted password or draft.
+      if (env.PUBLIC_ORIGIN && (method==='GET'||method==='HEAD')) {
+        const site=new URL(env.PUBLIC_ORIGIN);
+        if (site.protocol==='https:' && (url.host==='www.'+site.host || (url.host===site.host && url.protocol==='http:')))
+          return Response.redirect(site.origin+path+url.search,308);
+      }
       if (!path.startsWith('/api/')) {
         if (!['GET','HEAD'].includes(method) || !(publicFiles.has(path)||/^\/assets\/[a-zA-Z0-9._/-]+$/.test(path)) || path.includes('..')) return json(404,{error:'未找到页面。'});
         return env.ASSETS.fetch(request);

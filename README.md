@@ -27,7 +27,9 @@ python3 deploy/test-backup-sqlite.py
 
 ## Cloudflare 版本
 
-Cloudflare 版本使用 Workers 和 D1，共享高铁、普铁线路及后台修改。`wrangler.jsonc` 包含该项目的数据库绑定和固定的公开来源；如更换账户或域名，请先检查并更新相关配置。选线和辐射选择仍保存在访客各自浏览器中。高铁 Excel 支持预览与应用；大文件在免费计划中的性能需另行验证。
+Cloudflare 版本使用 Workers 和 D1，共享高铁、普铁线路及后台修改。高铁 Excel 支持预览与应用，大文件在免费计划中的性能需另行验证。
+
+`wrangler.jsonc` 中的 `PUBLIC_ORIGIN` 指定正式网址 `https://huaguangshiji.online`，`WORKERS_ORIGIN` 保留原来的 workers.dev 入口。域名绑定后，主域名的 HTTP 访问及 www 页面会跳转到正式网址。两个入口共用原 D1 数据库，各自的管理请求须来自当前网址。浏览器按网址分别保存管理登录、选线和辐射偏好。换域名时请同时核对 Worker 域名绑定、HTTPS 证书和这两个配置项，无需重新导入数据库。
 
 ```sh
 npm ci
